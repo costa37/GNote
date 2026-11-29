@@ -53,5 +53,18 @@
     if (tag) check(editor.querySelector(tag + ' li') && editor.textContent.trim() === '', 'List shortcut ' + prefix);
     else check(!editor.querySelector('li'), 'Skip inline marker');
   }
+  function key(key, shiftKey = false) {
+    editor.dispatchEvent(new KeyboardEvent('keydown', {key, shiftKey, bubbles:true, cancelable:true}));
+  }
+  for(const tag of ['ol','ul']){
+ loadNote('<'+tag+'><li>Parent</li><li><br></li></'+tag+'>');
+ selection().collapse(editor.querySelectorAll('li')[1],0);
+ key('Enter');check(editor.querySelectorAll('li').length===3 && editor.textContent === 'Parent','empty Enter');
+ document.execCommand('insertText',false,'child');check(editor.querySelectorAll('li')[2].textContent==='child','caret after Enter');
+ key('Tab');const copy=document.createElement('div');copy.innerHTML=clean(editor.innerHTML);check(copy.querySelector('li > '+tag+' > li')?.textContent==='child','nested');
+ key('Tab',true);check(editor.querySelectorAll(tag+' > li').length===3 && !editor.querySelector(tag+' '+tag),'outdent');
+ selection().collapse(editor.querySelectorAll('li')[1],0);key('Backspace');check(editor.querySelectorAll('li').length===2,'delete');
+ loadNote('<p>line</p>');selection().collapse(editor.firstChild.firstChild,1);format(tag);check(!!editor.querySelector(tag),'menu on');format(tag);check(!editor.querySelector(tag),'menu off');
+}
   return 'PASS';
 })()

@@ -17,6 +17,9 @@ New notes get a timestamped file on the first edit in `~/Downloads/GNote`. Choos
 | Cut, copy, paste, select all | ⌘X, ⌘C, ⌘V, ⌘A |
 | Bold, italic, link | ⌘B, ⌘I, ⌘K |
 | Bullets, numbering, remove list | ⇧⌘8, ⇧⌘7, ⇧⌘0 |
+| Continue a list, including an empty item | Return |
+| Nest under the preceding item, promote one level | Tab, Shift-Tab |
+| Remove an empty list marker or promote a nested item | Delete |
 | Move through selection controls | Tab, Shift-Tab |
 | Dismiss selection | Escape |
 | Settings | ⌘, |

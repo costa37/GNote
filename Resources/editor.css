@@ -5,3 +5,6 @@
 #editor:empty::before{content:"Start typing…";color:var(--muted);pointer-events:none}
 
 #bar button svg { display: block; }
+
+#editor ol ol { list-style-type: lower-alpha; }
+#editor ol ol ol { list-style-type: lower-roman; }

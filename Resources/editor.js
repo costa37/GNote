@@ -2,7 +2,7 @@
 const editor = document.querySelector('#editor'), bar = document.querySelector('#bar');
 const list = bar.querySelector('select'), linkBox = document.querySelector('#linkBox');
 const address = document.querySelector('#address'), selection = () => window.getSelection();
-let saved, frame, loaded = false;
+let saved, frame, loaded = false, splittingEmptyItem = false;
 function safeURL(value) {
   try { const url = new URL(value); return ['https:', 'http:', 'mailto:', 'tel:'].includes(url.protocol) ? url.href : ''; }
   catch { return ''; }
@@ -29,6 +29,12 @@ function clean(source) {
   }
   const out = document.createElement('div');
   for (const child of template.content.childNodes) out.append(convert(child));
+  // WebKit's indent command can put a nested list beside its parent item.
+  // Store and copy it as a child of that item for other rich-text editors.
+  for (const nested of out.querySelectorAll('ol > ol, ol > ul, ul > ol, ul > ul')) {
+    const parent = nested.previousElementSibling;
+    if (parent?.matches('li')) parent.append(nested);
+  }
   return out.innerHTML;
 }
 function currentRange() {
@@ -90,7 +96,7 @@ function gutter() {
   document.querySelector('#numbers').replaceChildren(fragment);
 }
 function layout(){ cancelAnimationFrame(frame); frame=requestAnimationFrame(()=>{gutter();toolbar();}); }
-function changed(){if(loaded) window.webkit?.messageHandlers.note.postMessage(editor.innerHTML);layout();}
+function changed(){if(loaded && !splittingEmptyItem) window.webkit?.messageHandlers.note.postMessage(editor.querySelector('li + ul, li + ol') ? clean(editor.innerHTML) : editor.innerHTML);layout();}
 function loadNote(html){editor.innerHTML=clean(html);loaded=true;editor.focus();layout();}
 function format(cmd) {
   const range=currentRange(); if (range) saved=range.cloneRange();
@@ -111,7 +117,7 @@ function format(cmd) {
   }
   if (['ul','ol','none'].includes(cmd)) {
     const type = cmd==='none' ? (currentRange() && listAt(currentRange())?.localName) : cmd;
-    if(type && (cmd==='none' || type !== listAt(currentRange())?.localName)) document.execCommand(type==='ul'?'insertUnorderedList':'insertOrderedList');
+    if(type) document.execCommand(type==='ul'?'insertUnorderedList':'insertOrderedList');
   } else document.execCommand(cmd);
   toolbar();
 }
@@ -186,6 +192,38 @@ list.onchange=()=>format(list.value);
 document.addEventListener('keydown',e=>{
   if(linkBox.open)return;
   const range=currentRange();
+  if (range?.collapsed && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
+    const node = range.startContainer;
+    const item = (node.nodeType === 1 ? node : node.parentElement)?.closest('li');
+    if (item && editor.contains(item)) {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        if (e.shiftKey) document.execCommand('outdent');
+        else if (item.previousElementSibling) document.execCommand('indent');
+        return;
+      }
+      const empty = !item.textContent.trim() && !item.querySelector('ul,ol');
+      if (empty && !e.shiftKey && e.key === 'Enter') {
+        e.preventDefault();
+        // An empty item normally ends the list in WebKit. Give the native split
+        // a temporary text node so it retains the list and its editing history.
+        splittingEmptyItem = true;
+        const marker = document.createTextNode('\u200b');
+        item.prepend(marker);
+        selection().collapse(marker, 1);
+        try { document.execCommand('insertParagraph'); }
+        finally { marker.remove(); splittingEmptyItem = false; }
+        if (!item.firstChild) item.append(document.createElement('br'));
+        changed();
+        return;
+      }
+      if (empty && !e.shiftKey && (e.key === 'Backspace' || e.key === 'Delete')) {
+        e.preventDefault();
+        document.execCommand('outdent');
+        return;
+      }
+    }
+  }
   if(e.key==='Escape' && (!bar.hidden || (range && !range.collapsed))){
     e.preventDefault();restore();selection().collapseToEnd();saved=null;bar.hidden=true;
   } else if(e.key==='Tab' && !bar.hidden){

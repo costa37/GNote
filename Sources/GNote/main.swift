@@ -306,8 +306,12 @@ final class App: NSObject, NSApplicationDelegate {
             item(edit,title,selector,key.lowercased(),nil,key=="Z" ? [.command,.shift] : [.command])
         }
         let format = group("Format")
-        for (title,command,key) in [("Link…","link","k"),("Bold","bold","b"),("Italic","italic","i"),("Bulleted List","ul","8"),("Numbered List","ol","7"),("Remove List","none","0")] {
+        for (title,command,key) in [("Link…","link","k"),("Bold","bold","b"),("Italic","italic","i")] {
             item(format,title,"changeFormat:",key,nil,key.first!.isNumber ? [.command,.shift] : [.command]).representedObject = command
+        }
+        let lists = group("Lists")
+        for (title, command, key) in [("Toggle Bulleted List", "ul", "8"), ("Toggle Numbered List", "ol", "7"), ("Remove List", "none", "0")] {
+            item(lists, title, "changeFormat:", key, nil, [.command, .shift]).representedObject = command
         }
         let windows = group("Window");NSApp.windowsMenu=windows
         item(windows,"Minimize","performMiniaturize:","m")
