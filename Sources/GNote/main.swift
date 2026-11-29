@@ -64,6 +64,14 @@ final class Note: NSDocument {
 }
 
 final class NoteWindow: NSWindow {
+    override func becomeKey() {
+        super.becomeKey()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isKeyWindow, self.tabGroup?.isTabBarVisible == false else { return }
+            self.toggleTabBar(nil)
+        }
+    }
+
     override func newWindowForTab(_ sender: Any?) {
         do {
             let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(false)
@@ -135,17 +143,6 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKScriptMessageHan
         badge.setFrameOrigin(NSPoint(x: brand.frame.maxX + 6, y: (footerHeight - badge.frame.height) / 2))
         footer.addSubview(brand)
         footer.addSubview(badge)
-        for (index, action) in [("plus", "New Tab (⌘T)", #selector(NoteWindow.newWindowForTab(_:))),
-                                ("square.and.arrow.down", "Save (⌘S)", #selector(NSDocument.save(_:)))].enumerated() {
-            let button = NSButton(image: NSImage(systemSymbolName: action.0, accessibilityDescription: action.1)!,
-                                  target: index == 0 ? window : note, action: action.2)
-            button.bezelStyle = .inline
-            button.isBordered = false
-            button.toolTip = action.1
-            button.frame = NSRect(x: bounds.width - CGFloat(index + 1) * 32 - 8, y: 1, width: 30, height: 25)
-            button.autoresizingMask = [.minXMargin, .maxYMargin]
-            footer.addSubview(button)
-        }
         window.contentMinSize = NSSize(width: 360, height: 240)
         window.center()
         window.setFrameAutosaveName("GNote Writing Window")

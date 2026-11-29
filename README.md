@@ -2,7 +2,7 @@
 
 A small Apple Silicon Mac editor with numbered lines, native spelling underlines, multiple document windows and automatic saving. GNote files store UTF-8 HTML fragments. The editor copies semantic HTML and plain text and accepts both when pasting. Rich clipboard coverage includes links, bold, italic, and bulleted and numbered lists.
 
-New notes get a timestamped file on the first edit in `~/Downloads/GNote`. Choose a different destination in Settings. Subsequent edits autosave in place. Open documents in tabs and use the Save button or ⌘S to save immediately.
+New notes get a timestamped file on the first edit in `~/Downloads/GNote`. Choose a different destination in Settings. Subsequent edits autosave in place. Open documents in tabs and use File → Save or ⌘S to save immediately.
 
 ## Keyboard
 
