@@ -66,5 +66,47 @@
  selection().collapse(editor.querySelectorAll('li')[1],0);key('Backspace');check(editor.querySelectorAll('li').length===2,'delete');
  loadNote('<p>line</p>');selection().collapse(editor.firstChild.firstChild,1);format(tag);check(!!editor.querySelector(tag),'menu on');format(tag);check(!editor.querySelector(tag),'menu off');
 }
+  function copyRange(range) {
+    selection().removeAllRanges();
+    selection().addRange(range);
+    const data = new DataTransfer();
+    editor.dispatchEvent(new ClipboardEvent('copy', {clipboardData:data}));
+    return data;
+  }
+  for (const tags of [['ul','ul','ul'], ['ol','ol','ol'], ['ol','ul','ol']]) {
+    const [a,b,c] = tags;
+    // The actual DOM from WebKit's indent command before saving/reopening.
+    editor.innerHTML = `<${a}><li>Ccssc</li><${b}><li>Ccc</li><${c}><li>Xwcsc</li></${c}></${b}></${a}>`;
+    const range = document.createRange();
+    const items = editor.querySelectorAll('li');
+    range.setStart(items[0].firstChild, 0);
+    range.setEnd(items[2].firstChild, 5);
+    const data = copyRange(range);
+    const html = data.getData('text/html');
+    const result = document.createElement('div');
+    result.innerHTML = html;
+    const hierarchy = `:scope > ${a} > li > ${b} > li > ${c} > li`;
+    check(result.querySelector(hierarchy)?.textContent === 'Xwcsc', 'Selected nested list HTML ' + html);
+    if (a === 'ol' && b === 'ol') {
+      check(result.querySelector('ol ol')?.type === 'a' && result.querySelector('ol ol ol')?.type === 'i', 'Ordered marker styles');
+    }
+    let indent = '';
+    const expected = tags.map((tag,i) => {
+      const marker = tag === 'ol' ? '1. ' : '- ';
+      const line = indent + marker + ['Ccssc','Ccc','Xwcsc'][i];
+      indent += ' '.repeat(marker.length);
+      return line;
+    }).join('\n');
+    check(data.getData('text/plain') === expected, 'Plain text hierarchy');
+    loadNote('');
+    selection().collapse(editor,0);
+    editor.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data}));
+    result.innerHTML = clean(editor.innerHTML);
+    check(result.querySelector(hierarchy)?.textContent === 'Xwcsc', 'Round trip ' + result.innerHTML);
+  }
+  loadNote('<ol start="4"><li>previous</li><li>selected</li></ol>');
+  const partial = document.createRange();
+  partial.selectNodeContents(editor.querySelectorAll('li')[1]);
+  check(copyRange(partial).getData('text/plain') === '5. selected', 'Partial numbering');
   return 'PASS';
 })()

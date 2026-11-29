@@ -19,6 +19,7 @@ function clean(source) {
     const result = ['p','br','strong','em','ul','ol','li','a'].includes(tag) ? document.createElement(tag) : fragment;
     if (tag === 'a' && safeURL(node.getAttribute('href'))) result.href = safeURL(node.getAttribute('href'));
     if (tag === 'ol' && node.hasAttribute('start')) result.start = node.start;
+    if (tag === 'ol' && ['1','a','A','i','I'].includes(node.type)) result.type = node.type;
     let content = document.createDocumentFragment();
     for (const child of node.childNodes) content.append(convert(child));
     for (const [style, enabled] of [['strong', /^(bold|[6-9]00)$/.test(node.style.fontWeight)], ['em', node.style.fontStyle === 'italic']]) {
@@ -231,25 +232,89 @@ document.addEventListener('keydown',e=>{
     controls[(idx<0?(e.shiftKey?controls.length-1:0):(idx+(e.shiftKey?-1:1)+controls.length)%controls.length)].focus();
   }
 });
-function clipboardHTML(r) {
-  const div=document.createElement('div');div.append(r.cloneContents());
-  const parent=listAt(r);
-  if(parent && !div.querySelector('ul,ol')) {
-    const wrap=document.createElement(parent.localName);
-    if(!div.querySelector('li')) {const li=document.createElement('li');li.append(...div.childNodes);wrap.append(li);}
-    else wrap.append(...div.childNodes);
-    div.append(wrap);
+// cloneContents omits the shared ancestor, including the outer list when
+// a selection starts in a parent item and ends inside one of its children.
+function clipboardHTML(range) {
+  const fragment = document.createElement('div');
+  fragment.append(range.cloneContents());
+  const common = range.commonAncestorContainer;
+  let node = common.nodeType === 1 ? common : common.parentElement;
+  const enclosingList = node.closest('ul,ol');
+  while (node && node !== editor) {
+    const wrapper = node.cloneNode(false);
+    if (node.localName === 'ol') {
+      const siblings = [...node.children].filter(el => el.localName === 'li');
+      const first = siblings.findIndex(li => range.intersectsNode(li));
+      if (first > 0) wrapper.start = node.start + first;
+    }
+    wrapper.append(...fragment.childNodes);
+    fragment.append(wrapper);
+    if (node === enclosingList) break;
+    node = node.parentElement;
   }
-  // cloneContents omits common ancestors when copying part of a styled run.
-  let n=r.commonAncestorContainer;
-  for(let p=n.nodeType===1?n:n.parentElement;p && p!==editor;p=p.parentElement){
-    if(/^(STRONG|B|I|EM|A|SPAN)$/.test(p.tagName)){const shell=p.cloneNode(false);shell.append(...div.childNodes);div.append(shell);}
+  fragment.innerHTML = clean(fragment.innerHTML);
+  for (const ordered of fragment.querySelectorAll('ol ol')) {
+    if (!ordered.hasAttribute('type')) ordered.type = ordered.matches('ol ol ol') ? 'i' : 'a';
   }
-  return clean(div.innerHTML);
+  // Block-based editors expect each list item's text in a paragraph,
+  // followed by any nested lists.
+  for (const item of fragment.querySelectorAll('li')) {
+    let paragraph;
+    for (const child of [...item.childNodes]) {
+      if (child.nodeType === 1 && child.matches('p,ul,ol')) { paragraph = null; continue; }
+      if (!paragraph) {
+        paragraph = document.createElement('p');
+        item.insertBefore(paragraph, child);
+      }
+      paragraph.append(child);
+    }
+    if (!item.firstChild || item.firstChild.matches?.('ul,ol')) item.prepend(document.createElement('p'));
+  }
+  return fragment.innerHTML;
+}
+
+// Plain-text paste targets need explicit markers and Markdown indentation.
+function clipboardText(html, fallback) {
+  const root = document.createElement('div');
+  root.innerHTML = html;
+  if (!root.querySelector('ol,ul')) return fallback;
+  const lines = [];
+  function blocks(container, indent) {
+    let inline = '';
+    function flush() { if (inline) { lines.push(indent + inline); inline = ''; } }
+    for (const child of container.childNodes) {
+      if (child.nodeType === 1 && child.matches('ol,ul')) {
+        flush();
+        let ordinal = child.localName === 'ol' ? child.start : 1;
+        for (const item of child.children) {
+          const marker = child.localName === 'ol' ? (ordinal++) + '. ' : '- ';
+          const first = lines.length;
+          const padding = indent + ' '.repeat(marker.length);
+          blocks(item, padding);
+          if (first === lines.length) lines.push(padding);
+          lines[first] = indent + marker + lines[first].slice(padding.length);
+        }
+      } else if (child.nodeType === 1 && child.matches('p,br')) {
+        flush();
+        if (child.localName === 'br') lines.push(indent);
+        else lines.push(indent + child.innerHTML.split(/<br\s*\/?\s*>/i).map(part => {
+          const span = document.createElement('span');
+          span.innerHTML = part;
+          return span.textContent;
+        }).join('\n' + indent));
+      } else inline += child.textContent;
+    }
+    flush();
+  }
+  blocks(root, '');
+  return lines.join('\n');
 }
 for(const event of ['copy','cut'])editor.addEventListener(event,e=>{
   const r=currentRange();if(!r || r.collapsed)return;
-  e.preventDefault();e.clipboardData.setData('text/html',clipboardHTML(r));e.clipboardData.setData('text/plain',selection().toString());
+  e.preventDefault();
+  const html = clipboardHTML(r);
+  e.clipboardData.setData('text/html', html);
+  e.clipboardData.setData('text/plain', clipboardText(html, selection().toString()));
   if(event==='cut')document.execCommand('delete');
 });
 editor.addEventListener('paste',e=>{
