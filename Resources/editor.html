@@ -2,7 +2,11 @@
 <html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'"><link rel="stylesheet" href="editor.css"></head>
 <body><main><aside id="numbers" aria-hidden="true"></aside><article id="editor" role="textbox" aria-label="Note" aria-multiline="true" contenteditable="true" spellcheck="true"></article></main>
 <div id="bar" role="toolbar" aria-label="Format selection" hidden>
-<button data-cmd="link" aria-label="Link" title="Link (⌘K)">↗</button><button data-cmd="bold" aria-label="Bold" title="Bold (⌘B)"><b>B</b></button><button data-cmd="italic" aria-label="Italic" title="Italic (⌘I)"><i>I</i></button>
+<button data-cmd="link" aria-label="Link" title="Link (⌘K)">
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
+    <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l2-2"/>
+  </svg>
+</button><button data-cmd="bold" aria-label="Bold" title="Bold (⌘B)"><b>B</b></button><button data-cmd="italic" aria-label="Italic" title="Italic (⌘I)"><i>I</i></button>
 <select aria-label="List style"><option value="none">No list</option><option value="ul">Bulleted list</option><option value="ol">Numbered list</option></select></div>
 <dialog id="linkBox"><form method="dialog"><label>Link address<input id="address" type="url" placeholder="https://example.com"></label><div><button value="cancel" formnovalidate>Cancel</button><button value="apply">Apply</button></div></form></dialog>
 <script src="editor.js"></script></body></html>

@@ -3,3 +3,5 @@
 #bar,dialog{border:1px solid var(--rule);border-radius:12px;background:var(--paper);color:var(--text);box-shadow:0 3px 16px #0002}#bar{position:fixed;padding:4px;display:flex;gap:2px;align-items:center}#bar[hidden]{display:none}button,select,input{font:inherit;color:inherit}button,select{border:0;background:transparent;border-radius:6px;padding:4px 8px}button:hover,button[aria-pressed=true],select{background:light-dark(#ebedef,#373839)}:focus-visible{outline:2px solid Highlight;outline-offset:-2px}dialog{padding:16px}dialog input{display:block;margin:8px 0 12px;width:280px}dialog form div{text-align:right}
 
 #editor:empty::before{content:"Start typing…";color:var(--muted);pointer-events:none}
+
+#bar button svg { display: block; }
