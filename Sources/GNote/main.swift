@@ -103,7 +103,7 @@ final class NoteWindow: NSWindow {
     }
 }
 
-final class Editor: NSWindowController, WKNavigationDelegate, WKScriptMessageHandler {
+final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     weak var note: Note?
     let web: WKWebView
     init(note: Note) {
@@ -149,6 +149,7 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKScriptMessageHan
         Self.repairFrame(of: window)
         web.configuration.userContentController.add(self, name: "note")
         web.configuration.userContentController.add(self, name: "openLink")
+        web.uiDelegate = self
         web.navigationDelegate = self
         let url = Bundle.main.url(forResource: "editor", withExtension: "html")!
         web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
@@ -178,15 +179,29 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKScriptMessageHan
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy)->Void) {
         let allowed = action.request.url?.standardizedFileURL == Bundle.main.url(forResource: "editor", withExtension: "html")?.standardizedFileURL
+        if !allowed, action.sourceFrame.isMainFrame {
+            openExternalLink(action.request.url)
+        }
         decisionHandler(allowed ? .allow : .cancel)
+    }
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if navigationAction.targetFrame == nil {
+            openExternalLink(navigationAction.request.url)
+        }
+        return nil
+    }
+    private func openExternalLink(_ url: URL?) {
+        guard let url, let scheme = url.scheme?.lowercased(),
+              ["https", "http", "mailto", "tel"].contains(scheme) else { return }
+        NSWorkspace.shared.open(url)
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let value = message.body as? String else { return }
         if message.name == "note" {
             note?.update(value)
-        } else if message.name == "openLink", let url = URL(string: value),
-                  let scheme = url.scheme?.lowercased(), ["https", "http", "mailto", "tel"].contains(scheme) {
-            NSWorkspace.shared.open(url)
+        } else if message.name == "openLink" {
+            openExternalLink(URL(string: value))
         }
     }
     override func close() {
