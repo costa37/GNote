@@ -69,6 +69,7 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKScriptMessageHan
         window.setFrameAutosaveName("GNote Writing Window")
         Self.repairFrame(of: window)
         web.configuration.userContentController.add(self, name: "note")
+        web.configuration.userContentController.add(self, name: "openLink")
         web.navigationDelegate = self
         let url = Bundle.main.url(forResource: "editor", withExtension: "html")!
         web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
@@ -101,10 +102,17 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKScriptMessageHan
         decisionHandler(allowed ? .allow : .cancel)
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        if message.frameInfo.isMainFrame, let value = message.body as? String {note?.update(value)}
+        guard message.frameInfo.isMainFrame, let value = message.body as? String else { return }
+        if message.name == "note" {
+            note?.update(value)
+        } else if message.name == "openLink", let url = URL(string: value),
+                  let scheme = url.scheme?.lowercased(), ["https", "http", "mailto", "tel"].contains(scheme) {
+            NSWorkspace.shared.open(url)
+        }
     }
     override func close() {
         web.configuration.userContentController.removeScriptMessageHandler(forName: "note")
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "openLink")
         super.close()
     }
     @objc func changeFormat(_ sender: NSMenuItem) {

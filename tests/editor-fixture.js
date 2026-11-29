@@ -31,5 +31,27 @@
   gutter();
   check(document.querySelector('#numbers').childElementCount===3,'Logical lines');
   check(!clean('<img src=x><a href="javascript:alert(1)">x</a>').includes('javascript'),'Pasted links');
+  for (const [input, expected] of [
+    ['example.org', 'https://www.example.org/'],
+    ['www.example.org/docs', 'https://www.example.org/docs'],
+    ['docs.example.org/help', 'https://docs.example.org/help'],
+    ['http://example.org/a', 'http://example.org/a'],
+    ['javascript:alert(1)', '']
+  ]) check(enteredURL(input) === expected, 'Link address ' + input);
+  loadNote('<p>Website</p>');
+  selectContents(editor.querySelector('p'));
+  format('link');
+  address.value = 'example.org';
+  address.form.requestSubmit();
+  check(editor.querySelector('a')?.href === 'https://www.example.org/', 'Save selected link');
+  check(editor.textContent === 'Website', 'Preserve link label');
+  for (const [prefix, tag] of [['-', 'ul'], ['1.', 'ol'], ['text -', null]]) {
+    loadNote('<p>' + prefix + '</p>');
+    selectContents(editor.querySelector('p'));
+    selection().collapseToEnd();
+    editor.dispatchEvent(new InputEvent('beforeinput', {inputType:'insertText', data:' ', cancelable:true}));
+    if (tag) check(editor.querySelector(tag + ' li') && editor.textContent.trim() === '', 'List shortcut ' + prefix);
+    else check(!editor.querySelector('li'), 'Skip inline marker');
+  }
   return 'PASS';
 })()

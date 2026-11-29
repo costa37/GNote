@@ -95,14 +95,91 @@ function loadNote(html){editor.innerHTML=clean(html);loaded=true;editor.focus();
 function format(cmd) {
   const range=currentRange(); if (range) saved=range.cloneRange();
   restore();
-  if(cmd==='link') {address.value=(saved?.startContainer.parentElement?.closest('a')?.href || '');linkBox.showModal();address.focus();return;}
+  if (cmd === 'link') {
+    const node = currentRange()?.startContainer;
+    const anchor = (node?.nodeType === 1 ? node : node?.parentElement)?.closest('a');
+    if (anchor && currentRange()?.collapsed) {
+      saved = document.createRange();
+      saved.selectNodeContents(anchor);
+    }
+    address.value = anchor?.getAttribute('href') || '';
+    address.setCustomValidity('');
+    linkBox.showModal();
+    address.focus();
+    address.select();
+    return;
+  }
   if (['ul','ol','none'].includes(cmd)) {
     const type = cmd==='none' ? (currentRange() && listAt(currentRange())?.localName) : cmd;
     if(type && (cmd==='none' || type !== listAt(currentRange())?.localName)) document.execCommand(type==='ul'?'insertUnorderedList':'insertOrderedList');
   } else document.execCommand(cmd);
   toolbar();
 }
-linkBox.addEventListener('close',()=>{restore();if(linkBox.returnValue==='apply'){const url=safeURL(address.value);if(url)document.execCommand('createLink',false,url);else if(!address.value)document.execCommand('unlink');}toolbar();});
+function enteredURL(text) {
+  const value = text.trim();
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^[\w.-]+:\d+(?:[/?#]|$)/.test(value)) return safeURL(value);
+  if (!value || /\s/.test(value) || !/^[\p{L}\p{N}\[]/u.test(value)) return '';
+  try {
+    const url = new URL('https://' + value);
+    if (url.username || url.password) return '';
+    if (/^[^.]+\.[a-z]{2,}$/i.test(url.hostname)) url.hostname = 'www.' + url.hostname;
+    return url.href;
+  } catch { return ''; }
+}
+function closeLink() {
+  linkBox.close();
+  restore();
+}
+document.querySelector('#cancelLink').onclick = closeLink;
+linkBox.addEventListener('cancel', event => { event.preventDefault(); closeLink(); });
+address.oninput = () => address.setCustomValidity('');
+linkBox.querySelector('form').onsubmit = event => {
+  event.preventDefault();
+  const value = address.value.trim(), url = enteredURL(value);
+  if (value && !url) {
+    address.setCustomValidity('Enter a valid link address.');
+    address.reportValidity();
+    return;
+  }
+  closeLink();
+  if (!url) document.execCommand('unlink');
+  else if (currentRange()?.collapsed) {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.textContent = url;
+    document.execCommand('insertHTML', false, anchor.outerHTML);
+  } else document.execCommand('createLink', false, url);
+  changed();
+  toolbar();
+};
+editor.addEventListener('click', event => {
+  const link = event.target.closest('a[href]');
+  if (!link || !event.isTrusted || event.button !== 0 || !selection().isCollapsed) return;
+  const url = safeURL(link.href);
+  if (url) {
+    event.preventDefault();
+    window.webkit.messageHandlers.openLink.postMessage(url);
+  }
+});
+editor.addEventListener('beforeinput', event => {
+  if (event.inputType !== 'insertText' || event.data !== ' ' || event.isComposing) return;
+  const caret = currentRange();
+  if (!caret?.collapsed || listAt(caret)) return;
+  const node = caret.startContainer;
+  const block = (node.nodeType === 1 ? node : node.parentElement).closest('p,div,article');
+  if (!block) return;
+  const prefix = caret.cloneRange();
+  prefix.setStart(block, 0);
+  const content = prefix.cloneContents();
+  for (const br of content.querySelectorAll('br')) br.replaceWith('\n');
+  for (const child of content.querySelectorAll('p,div,li,ul,ol')) child.append('\n');
+  const marker = content.textContent.split('\n').pop();
+  if (marker !== '-' && marker !== '1.') return;
+  event.preventDefault();
+  for (let i = 0; i < marker.length; i++) selection().modify('extend', 'backward', 'character');
+  document.execCommand('delete');
+  document.execCommand(marker === '-' ? 'insertUnorderedList' : 'insertOrderedList');
+});
 bar.addEventListener('mousedown',e=>{if(e.target.closest('button'))e.preventDefault();});
 bar.addEventListener('click',e=>{const cmd=e.target.closest('button')?.dataset.cmd;if(cmd)format(cmd);});
 list.onchange=()=>format(list.value);
