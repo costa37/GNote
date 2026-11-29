@@ -175,10 +175,25 @@ final class App: NSObject, NSApplicationDelegate {
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         updater?.startUpdater()
-        if NSApp.windows.filter({$0.windowController?.document != nil}).isEmpty {
-            if NSDocumentController.shared.documents.isEmpty {NSDocumentController.shared.newDocument(nil)}
-        }
+        showWritingWindow()
         NSApp.activate(ignoringOtherApps: true)
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWritingWindow()
+        return false
+    }
+    private func showWritingWindow() {
+        let documents = NSDocumentController.shared
+        if let note = (documents.currentDocument ?? documents.documents.last) {
+            if note.windowControllers.isEmpty { note.makeWindowControllers() }
+            if let window = note.windowControllers.first?.window {
+                if window.isMiniaturized { window.deminiaturize(nil) }
+                if window.screen == nil { window.center() }
+                window.makeKeyAndOrderFront(nil)
+            }
+        } else {
+            documents.newDocument(nil)
+        }
     }
     @objc func setTheme(_ sender: NSPopUpButton) {
         guard let theme = sender.titleOfSelectedItem else { return }
