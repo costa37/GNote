@@ -9,6 +9,7 @@ New notes get a timestamped file on the first edit in `~/Downloads/GNote`. Choos
 | Action | Shortcut |
 |---|---|
 | New, open, save, save as | ⌘N, ⌘O, ⌘S, ⇧⌘S |
+| Rename the current file | ⇧⌘R |
 | New tab | ⌘T |
 | Next or previous tab | Control-Tab, Control-Shift-Tab |
 | Select tab or jump to last | Control-1 through Control-8, Control-9 |

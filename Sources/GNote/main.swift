@@ -64,6 +64,16 @@ final class Note: NSDocument {
 }
 
 final class NoteWindow: NSWindow {
+    override var representedURL: URL? {
+        didSet {
+            guard representedURL?.pathExtension.lowercased() == "gnote",
+                  let url = Bundle.main.url(forResource: "DockIcon", withExtension: "png"),
+                  let icon = NSImage(contentsOf: url) else { return }
+            icon.size = NSSize(width: 16, height: 16)
+            standardWindowButton(.documentIconButton)?.image = icon
+        }
+    }
+
     override func becomeKey() {
         super.becomeKey()
         DispatchQueue.main.async { [weak self] in
@@ -315,6 +325,7 @@ final class App: NSObject, NSApplicationDelegate {
         item(file,"New Tab","newWindowForTab:","t")
         item(file,"Open…","openDocument:","o",NSDocumentController.shared)
         item(file,"Save","saveDocument:","s").image = NSImage(systemSymbolName:"square.and.arrow.down",accessibilityDescription:"Save");item(file,"Save As…","saveDocumentAs:","s",nil,[.command,.shift])
+        item(file,"Rename…","renameDocument:","r",nil,[.command,.shift])
         item(file,"Close","performClose:","w")
         let edit = group("Edit")
         for (title,selector,key) in [("Undo","undo:","z"),("Redo","redo:","Z"),("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")] {

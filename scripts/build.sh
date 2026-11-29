@@ -43,6 +43,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeIconFile</key><string>GNote.icns</string>
 <key>CFBundleTypeName</key><string>GNote Document</string>
 <key>CFBundleTypeExtensions</key><array><string>gnote</string></array>
 <key>CFBundleTypeRole</key><string>Editor</string>
@@ -59,7 +60,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 if [[ "${PREVIEW:-0}" == 1 ]]; then
     /usr/libexec/PlistBuddy -c "Add GNotePreview bool true" "$APP/Contents/Info.plist"
-    /usr/libexec/PlistBuddy -c "Set CFBundleShortVersionString $VERSION-preview.14" "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set CFBundleShortVersionString $VERSION-preview.15" "$APP/Contents/Info.plist"
 fi
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"
