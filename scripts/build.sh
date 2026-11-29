@@ -1,0 +1,65 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache"
+CONFIGURATION="${CONFIGURATION:-release}"
+VERSION=$(python3 -c 'import json; print(json.load(open("version.json"))["version"])')
+BUILD_NUMBER=$(python3 -c 'import json; print(json.load(open("version.json"))["build"])')
+APP="$PWD/dist/GNote.app"
+SPARKLE="$PWD/.build/artifacts/sparkle/Sparkle"
+if [[ -n "${SPARKLE_SDK:-}" ]]; then
+    SPARKLE="$SPARKLE_SDK"
+    mkdir -p ".build/$CONFIGURATION"
+    swiftc Sources/GNote/main.swift -target arm64-apple-macos13.0 -O -F "$SPARKLE/Sparkle.xcframework/macos-arm64_x86_64" -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o ".build/$CONFIGURATION/GNote"
+else
+    swift build -c "$CONFIGURATION" --arch arm64 --disable-sandbox
+fi
+if [[ "${PREVIEW:-0}" == 1 ]]; then
+    PUBLIC_KEY=""
+else
+    PUBLIC_KEY=$(tr -d '\r\n' < updates/public-key.txt)
+fi
+# A clean bundle prevents stale resources and signatures surviving rebuilds.
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$SPARKLE/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+cp "$SPARKLE/LICENSE" "$APP/Contents/Resources/Sparkle-LICENSE.txt"
+cp Resources/* "$APP/Contents/Resources/"
+cp ".build/$CONFIGURATION/GNote" "$APP/Contents/MacOS/GNote"
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.costa37.GNote</string>
+
+<key>CFBundleName</key><string>GNote</string>
+<key>CFBundleDisplayName</key><string>GNote</string>
+<key>CFBundleExecutable</key><string>GNote</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$VERSION</string>
+<key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>GNote Document</string>
+<key>CFBundleTypeExtensions</key><array><string>gnote</string></array>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>NSDocumentClass</key><string>GNoteDocument</string>
+</dict></array>
+<key>NSHighResolutionCapable</key><true/>
+<key>SUFeedURL</key><string>https://github.com/costa37/GNote/releases/latest/download/appcast.xml</string>
+<key>SUPublicEDKey</key><string>$PUBLIC_KEY</string>
+<key>SUAllowsAutomaticUpdates</key><false/>
+<key>SUEnableAutomaticChecks</key><true/>
+<key>SUEnableSystemProfiling</key><false/>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+</dict></plist>
+PLIST
+if [[ "${PREVIEW:-0}" == 1 ]]; then
+    /usr/libexec/PlistBuddy -c "Add GNotePreview bool true" "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set CFBundleShortVersionString $VERSION-preview.1" "$APP/Contents/Info.plist"
+fi
+codesign --force --sign - "$APP"
+codesign --verify --deep --strict "$APP"
+printf 'Built %s\n' "$APP"

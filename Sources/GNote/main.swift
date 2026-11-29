@@ -1,0 +1,162 @@
+import Cocoa
+import WebKit
+import Sparkle
+
+@objc(GNoteDocument)
+final class Note: NSDocument {
+    private var html = ""
+    private var controller: Editor?
+    override class var autosavesInPlace: Bool { true }
+    override func makeWindowControllers() {
+        let editor = Editor(note: self)
+        controller = editor
+        addWindowController(editor)
+    }
+    func update(_ content: String) {
+        guard html != content else { return }
+        html = content
+        updateChangeCount(.changeDone)
+    }
+    func loadEditor() { controller?.load(html) }
+    override func data(ofType typeName: String) throws -> Data { Data(html.utf8) }
+    override func read(from data: Data, ofType typeName: String) throws {
+        guard let decoded = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+        html = decoded
+        loadEditor()
+    }
+}
+
+final class Editor: NSWindowController, WKNavigationDelegate, WKScriptMessageHandler {
+    weak var note: Note?
+    let web: WKWebView
+    init(note: Note) {
+        self.note = note
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 790, height: 540),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        web = WKWebView(frame: .zero)
+        super.init(window: window)
+        window.minSize = NSSize(width: 360, height: 240)
+        window.center()
+        window.setFrameAutosaveName("GNote Editor")
+        let footer = NSView()
+        let brand = NSTextField(labelWithString: "GNote")
+        brand.font = .systemFont(ofSize: 11, weight: .semibold)
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let badge = NSTextField(labelWithString: "v" + version)
+        badge.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        badge.textColor = .secondaryLabelColor
+        let divider = NSBox()
+        divider.boxType = .separator
+        let content = window.contentView!
+        for view in [web,footer,divider] {view.translatesAutoresizingMaskIntoConstraints = false;content.addSubview(view)}
+        for view in [brand,badge] {view.translatesAutoresizingMaskIntoConstraints = false;footer.addSubview(view)}
+        NSLayoutConstraint.activate([
+            web.leadingAnchor.constraint(equalTo: content.leadingAnchor), web.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            web.topAnchor.constraint(equalTo: content.topAnchor), web.bottomAnchor.constraint(equalTo: divider.topAnchor),
+            divider.heightAnchor.constraint(equalToConstant: 1),divider.leadingAnchor.constraint(equalTo: content.leadingAnchor),divider.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            footer.topAnchor.constraint(equalTo: divider.bottomAnchor),footer.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            footer.leadingAnchor.constraint(equalTo: content.leadingAnchor),footer.trailingAnchor.constraint(equalTo: content.trailingAnchor),footer.heightAnchor.constraint(equalToConstant: 27),
+            brand.centerYAnchor.constraint(equalTo: footer.centerYAnchor),badge.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+            brand.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 14),badge.leadingAnchor.constraint(equalTo: brand.trailingAnchor,constant: 6)
+        ])
+        web.configuration.userContentController.add(self, name: "note")
+        web.navigationDelegate = self
+        let url = Bundle.main.url(forResource: "editor", withExtension: "html")!
+        web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func load(_ html: String) {
+        web.callAsyncJavaScript("loadNote(html)", arguments: ["html":html], in: nil, in: .page, completionHandler: nil)
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        window?.makeFirstResponder(web)
+        note?.loadEditor()
+    }
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy)->Void) {
+        let allowed = action.request.url?.standardizedFileURL == Bundle.main.url(forResource: "editor", withExtension: "html")?.standardizedFileURL
+        decisionHandler(allowed ? .allow : .cancel)
+    }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.frameInfo.isMainFrame, let value = message.body as? String {note?.update(value)}
+    }
+    override func close() {
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "note")
+        super.close()
+    }
+    @objc func changeFormat(_ sender: NSMenuItem) {
+        guard let command = sender.representedObject as? String else {return}
+        web.callAsyncJavaScript("format(command)", arguments: ["command":command], in: nil, in: .page, completionHandler: nil)
+    }
+}
+
+final class App: NSObject, NSApplicationDelegate {
+    var updater: SPUStandardUpdaterController?
+    let preview = Bundle.main.object(forInfoDictionaryKey:"GNotePreview") as? Bool == true
+    @objc func previewUpdates(_ sender: Any?) {
+        let alert = NSAlert()
+        alert.messageText = "You’re using the GNote preview"
+        alert.informativeText = "Update checks will be available in the published release."
+        alert.runModal()
+    }
+    var themes: [NSMenuItem] = []
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        UserDefaults.standard.register(defaults: ["WebContinuousSpellCheckingEnabled":true, "WebKitContinuousSpellCheckingEnabled":true])
+        applyTheme()
+        let menu = NSMenu()
+        NSApp.mainMenu = menu
+        func group(_ title: String) -> NSMenu {
+            let item = NSMenuItem(); menu.addItem(item)
+            let sub = NSMenu(title:title);item.submenu = sub;return sub
+        }
+        @discardableResult func item(_ menu:NSMenu,_ title:String,_ action:String,_ key:String,_ target:AnyObject? = nil,_ modifiers:NSEvent.ModifierFlags = [.command]) -> NSMenuItem {
+            let result = menu.addItem(withTitle:title,action:NSSelectorFromString(action),keyEquivalent:key)
+            result.target = target;result.keyEquivalentModifierMask = modifiers;return result
+        }
+        let app = group("GNote")
+        if !preview { updater = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil) }
+        item(app,"About GNote","orderFrontStandardAboutPanel:","a",NSApp,[.command,.option])
+        item(app,"Check for Updates…",preview ? "previewUpdates:" : "checkForUpdates:","u",preview ? self as AnyObject : updater,[.command,.option])
+        app.addItem(.separator());item(app,"Hide GNote","hide:","h",NSApp);item(app,"Quit GNote","terminate:","q",NSApp)
+        let file = group("File")
+        item(file,"New","newDocument:","n",NSDocumentController.shared)
+        item(file,"Open…","openDocument:","o",NSDocumentController.shared)
+        item(file,"Save","saveDocument:","s");item(file,"Save As…","saveDocumentAs:","s",nil,[.command,.shift])
+        item(file,"Close","performClose:","w")
+        let edit = group("Edit")
+        for (title,selector,key) in [("Undo","undo:","z"),("Redo","redo:","Z"),("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")] {
+            item(edit,title,selector,key.lowercased(),nil,key=="Z" ? [.command,.shift] : [.command])
+        }
+        let format = group("Format")
+        for (title,command,key) in [("Link…","link","k"),("Bold","bold","b"),("Italic","italic","i"),("Bulleted List","ul","8"),("Numbered List","ol","7"),("Remove List","none","0")] {
+            item(format,title,"changeFormat:",key,nil,key.first!.isNumber ? [.command,.shift] : [.command]).representedObject = command
+        }
+        let view = group("View")
+        for (i,name) in ["System","Light","Dark"].enumerated() {
+            let entry=item(view,name+" Theme","setTheme:",String(i+1),self,[.command,.option]);entry.representedObject=name;themes.append(entry)
+        }
+        applyTheme()
+        let windows = group("Window");NSApp.windowsMenu=windows
+        item(windows,"Minimize","performMiniaturize:","m")
+        item(windows,"Next Window","cycleToNextWindow:","`")
+    }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        updater?.startUpdater()
+        if NSApp.windows.filter({$0.windowController?.document != nil}).isEmpty {
+            if NSDocumentController.shared.documents.isEmpty {NSDocumentController.shared.newDocument(nil)}
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    @objc func setTheme(_ sender:NSMenuItem) {
+        UserDefaults.standard.set(sender.representedObject,forKey:"theme");applyTheme()
+    }
+    func applyTheme() {
+        let theme=UserDefaults.standard.string(forKey:"theme") ?? "System"
+        NSApp.appearance = theme=="System" ? nil : NSAppearance(named:theme=="Dark" ? .darkAqua : .aqua)
+        for entry in themes {entry.state = entry.representedObject as? String == theme ? .on : .off}
+    }
+}
+let app = NSApplication.shared
+let delegate = App()
+app.setActivationPolicy(.regular)
+app.delegate = delegate
+app.run()

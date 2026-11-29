@@ -1,0 +1,25 @@
+# GNote
+
+A small Apple Silicon Mac editor with numbered lines, native spelling underlines, multiple document windows and automatic saving. GNote files store UTF-8 HTML fragments. The editor copies semantic HTML and plain text and accepts both when pasting. Rich clipboard coverage includes links, bold, italic, and bulleted and numbered lists.
+
+## Keyboard
+
+| Action | Shortcut |
+|---|---|
+| New, open, save, save as | ⌘N, ⌘O, ⌘S, ⇧⌘S |
+| Close, minimize, next window | ⌘W, ⌘M, ⌘` |
+| Undo, redo | ⌘Z, ⇧⌘Z |
+| Cut, copy, paste, select all | ⌘X, ⌘C, ⌘V, ⌘A |
+| Bold, italic, link | ⌘B, ⌘I, ⌘K |
+| Bullets, numbering, remove list | ⇧⌘8, ⇧⌘7, ⇧⌘0 |
+| Move through selection controls | Tab, Shift-Tab |
+| Dismiss selection | Escape |
+| System, light, dark | ⌥⌘1, ⌥⌘2, ⌥⌘3 |
+| About, check for updates | ⌥⌘A, ⌥⌘U |
+| Hide, quit | ⌘H, ⌘Q |
+
+## Build
+
+Run `PREVIEW=1 bash scripts/build.sh` on an Apple Silicon Mac with Xcode command line tools. The app is written to `dist/GNote.app`. Preview builds do not contact the update feed. To reuse an existing Sparkle 2.10.1 distribution, set SPARKLE_SDK to its unpacked directory.
+
+Release builds use Sparkle's signed update feed from costa37/GNote. Before the first release, generate a dedicated Ed25519 key using Sparkle's generate_keys tool with account com.costa37.GNote and save only its public key to updates/public-key.txt. Keep the same key for all later releases. Bump version.json, build without PREVIEW, and run bash scripts/package.sh. Publish the ZIP, checksum and appcast.xml together in a release tagged v plus the version number.
