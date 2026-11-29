@@ -36,8 +36,6 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKScriptMessageHan
         web = WKWebView(frame: .zero)
         super.init(window: window)
         window.minSize = NSSize(width: 360, height: 240)
-        window.center()
-        window.setFrameAutosaveName("GNote Editor")
         let footer = NSView()
         let brand = NSTextField(labelWithString: "GNote")
         brand.font = .systemFont(ofSize: 11, weight: .semibold)
@@ -48,21 +46,47 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKScriptMessageHan
         let divider = NSBox()
         divider.boxType = .separator
         let content = window.contentView!
-        for view in [web,footer,divider] {view.translatesAutoresizingMaskIntoConstraints = false;content.addSubview(view)}
-        for view in [brand,badge] {view.translatesAutoresizingMaskIntoConstraints = false;footer.addSubview(view)}
-        NSLayoutConstraint.activate([
-            web.leadingAnchor.constraint(equalTo: content.leadingAnchor), web.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            web.topAnchor.constraint(equalTo: content.topAnchor), web.bottomAnchor.constraint(equalTo: divider.topAnchor),
-            divider.heightAnchor.constraint(equalToConstant: 1),divider.leadingAnchor.constraint(equalTo: content.leadingAnchor),divider.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            footer.topAnchor.constraint(equalTo: divider.bottomAnchor),footer.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            footer.leadingAnchor.constraint(equalTo: content.leadingAnchor),footer.trailingAnchor.constraint(equalTo: content.trailingAnchor),footer.heightAnchor.constraint(equalToConstant: 27),
-            brand.centerYAnchor.constraint(equalTo: footer.centerYAnchor),badge.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
-            brand.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 14),badge.leadingAnchor.constraint(equalTo: brand.trailingAnchor,constant: 6)
-        ])
+        // The note area follows the window. Its intrinsic web content size must
+        // never determine the size of the window itself.
+        let bounds = content.bounds
+        let footerHeight: CGFloat = 27
+        web.frame = NSRect(x: 0, y: footerHeight + 1, width: bounds.width,
+                           height: bounds.height - footerHeight - 1)
+        web.autoresizingMask = [.width, .height]
+        footer.frame = NSRect(x: 0, y: 0, width: bounds.width, height: footerHeight)
+        footer.autoresizingMask = [.width, .maxYMargin]
+        divider.frame = NSRect(x: 0, y: footerHeight, width: bounds.width, height: 1)
+        divider.autoresizingMask = [.width, .maxYMargin]
+        for view in [web, footer, divider] { content.addSubview(view) }
+        brand.sizeToFit()
+        badge.sizeToFit()
+        brand.setFrameOrigin(NSPoint(x: 14, y: (footerHeight - brand.frame.height) / 2))
+        badge.setFrameOrigin(NSPoint(x: brand.frame.maxX + 6, y: (footerHeight - badge.frame.height) / 2))
+        footer.addSubview(brand)
+        footer.addSubview(badge)
+        window.contentMinSize = NSSize(width: 360, height: 240)
+        window.center()
+        window.setFrameAutosaveName("GNote Writing Window")
+        Self.repairFrame(of: window)
         web.configuration.userContentController.add(self, name: "note")
         web.navigationDelegate = self
         let url = Bundle.main.url(forResource: "editor", withExtension: "html")!
         web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+    }
+    static func repairFrame(of window: NSWindow) {
+        guard let screen = window.screen ?? NSScreen.main else { return }
+        let bounds = screen.visibleFrame
+        let frame = window.frame
+        if frame.width < 360 || frame.height < 240 || frame.intersection(bounds).width < 100 {
+            let size = NSSize(width: min(790, bounds.width), height: min(568, bounds.height))
+            window.setFrame(NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
+                                   width: size.width, height: size.height), display: true)
+            window.saveFrame(usingName: "GNote Writing Window")
+        }
+    }
+    override func windowDidLoad() {
+        super.windowDidLoad()
+        if let window { Self.repairFrame(of: window) }
     }
     required init?(coder: NSCoder) { fatalError() }
     func load(_ html: String) {
@@ -174,6 +198,15 @@ final class App: NSObject, NSApplicationDelegate {
         item(windows,"Next Window","cycleToNextWindow:","`")
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let url = Bundle.main.url(forResource: "DockIcon", withExtension: "png"),
+           let image = NSImage(contentsOf: url) {
+            let tile = NSApp.dockTile
+            let icon = NSImageView(frame: NSRect(origin: .zero, size: tile.size))
+            icon.image = image
+            icon.imageScaling = .scaleAxesIndependently
+            tile.contentView = icon
+            tile.display()
+        }
         updater?.startUpdater()
         showWritingWindow()
         NSApp.activate(ignoringOtherApps: true)
@@ -188,7 +221,7 @@ final class App: NSObject, NSApplicationDelegate {
             if note.windowControllers.isEmpty { note.makeWindowControllers() }
             if let window = note.windowControllers.first?.window {
                 if window.isMiniaturized { window.deminiaturize(nil) }
-                if window.screen == nil { window.center() }
+                Editor.repairFrame(of: window)
                 window.makeKeyAndOrderFront(nil)
             }
         } else {
