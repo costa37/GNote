@@ -33,6 +33,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.costa37.GNote</string>
 
+<key>CFBundleIconFile</key><string>GNote.icns</string>
 <key>CFBundleName</key><string>GNote</string>
 <key>CFBundleDisplayName</key><string>GNote</string>
 <key>CFBundleExecutable</key><string>GNote</string>
@@ -58,7 +59,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 if [[ "${PREVIEW:-0}" == 1 ]]; then
     /usr/libexec/PlistBuddy -c "Add GNotePreview bool true" "$APP/Contents/Info.plist"
-    /usr/libexec/PlistBuddy -c "Set CFBundleShortVersionString $VERSION-preview.3" "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set CFBundleShortVersionString $VERSION-preview.4" "$APP/Contents/Info.plist"
 fi
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"
