@@ -2,6 +2,34 @@ import Cocoa
 import WebKit
 import Sparkle
 
+private enum NotesFolder {
+    static var url: URL {
+        if let path = UserDefaults.standard.string(forKey: "notesFolder") {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("GNote", isDirectory: true)
+    }
+
+    static func createNote(contents: Data) throws -> URL {
+        let folder = url
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let date = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        let name = "Note " + date
+        var index = 1
+        while true {
+            let suffix = index == 1 ? "" : " (\(index))"
+            let file = folder.appendingPathComponent(name + suffix).appendingPathExtension("gnote")
+            do {
+                try contents.write(to: file, options: .withoutOverwriting)
+                return file
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                index += 1
+            }
+        }
+    }
+}
+
 @objc(GNoteDocument)
 final class Note: NSDocument {
     private var html = ""
@@ -12,10 +40,19 @@ final class Note: NSDocument {
         controller = editor
         addWindowController(editor)
     }
+    private var failedFolder: URL?
     func update(_ content: String) {
         guard html != content else { return }
         html = content
         updateChangeCount(.changeDone)
+        guard fileURL == nil, failedFolder != NotesFolder.url else { return }
+        do {
+            fileURL = try NotesFolder.createNote(contents: Data(html.utf8))
+            updateChangeCount(.changeCleared)
+        } catch {
+            failedFolder = NotesFolder.url
+            presentError(error)
+        }
     }
     func loadEditor() { controller?.load(html) }
     override func data(ofType typeName: String) throws -> Data { Data(html.utf8) }
@@ -26,15 +63,49 @@ final class Note: NSDocument {
     }
 }
 
+final class NoteWindow: NSWindow {
+    override func newWindowForTab(_ sender: Any?) {
+        do {
+            let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(false)
+            document.makeWindowControllers()
+            guard let next = document.windowControllers.first?.window else { return }
+            addTabbedWindow(next, ordered: .above)
+            next.makeKeyAndOrderFront(nil)
+        } catch { NSApp.presentError(error) }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.control, .shift, .option, .command])
+        if flags == .control || flags == [.control, .shift],
+           let group = tabGroup, !group.windows.isEmpty {
+            let tabs = group.windows
+            var index: Int?
+            if event.keyCode == 48, let current = tabs.firstIndex(of: self) {
+                index = (current + (flags.contains(.shift) ? -1 : 1) + tabs.count) % tabs.count
+            } else if flags == .control, let key = event.charactersIgnoringModifiers,
+                      let digit = Int(key), (1...9).contains(digit) {
+                index = digit == 9 ? tabs.count - 1 : digit - 1
+            }
+            if let index, tabs.indices.contains(index) {
+                group.selectedWindow = tabs[index]
+                return true
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 final class Editor: NSWindowController, WKNavigationDelegate, WKScriptMessageHandler {
     weak var note: Note?
     let web: WKWebView
     init(note: Note) {
         self.note = note
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 790, height: 540),
+        let window = NoteWindow(contentRect: NSRect(x: 0, y: 0, width: 790, height: 540),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         web = WKWebView(frame: .zero)
         super.init(window: window)
+        window.tabbingIdentifier = "GNote Documents"
+        window.tabbingMode = .preferred
         window.minSize = NSSize(width: 360, height: 240)
         let footer = NSView()
         let brand = NSTextField(labelWithString: "GNote")
@@ -64,6 +135,17 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKScriptMessageHan
         badge.setFrameOrigin(NSPoint(x: brand.frame.maxX + 6, y: (footerHeight - badge.frame.height) / 2))
         footer.addSubview(brand)
         footer.addSubview(badge)
+        for (index, action) in [("plus", "New Tab (⌘T)", #selector(NoteWindow.newWindowForTab(_:))),
+                                ("square.and.arrow.down", "Save (⌘S)", #selector(NSDocument.save(_:)))].enumerated() {
+            let button = NSButton(image: NSImage(systemSymbolName: action.0, accessibilityDescription: action.1)!,
+                                  target: index == 0 ? window : note, action: action.2)
+            button.bezelStyle = .inline
+            button.isBordered = false
+            button.toolTip = action.1
+            button.frame = NSRect(x: bounds.width - CGFloat(index + 1) * 32 - 8, y: 1, width: 30, height: 25)
+            button.autoresizingMask = [.minXMargin, .maxYMargin]
+            footer.addSubview(button)
+        }
         window.contentMinSize = NSSize(width: 360, height: 240)
         window.center()
         window.setFrameAutosaveName("GNote Writing Window")
@@ -138,9 +220,24 @@ final class App: NSObject, NSApplicationDelegate {
         alert.informativeText = "Update checks will be available in the published release."
         alert.runModal()
     }
+    private let folderPath = NSTextField(labelWithString: "")
+    @objc private func chooseFolder(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Use Folder"
+        panel.directoryURL = NotesFolder.url.deletingLastPathComponent()
+        panel.beginSheetModal(for: settings) { result in
+            guard result == .OK, let url = panel.url else { return }
+            UserDefaults.standard.set(url.path, forKey: "notesFolder")
+            self.folderPath.stringValue = url.path
+            self.folderPath.toolTip = url.path
+        }
+    }
     private let themePicker = ThemePicker()
     private lazy var settings: NSPanel = {
-        let panel = SettingsPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 82),
+        let panel = SettingsPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 134),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
         panel.title = "Settings"
         panel.isReleasedWhenClosed = false
@@ -151,13 +248,23 @@ final class App: NSObject, NSApplicationDelegate {
         themePicker.action = #selector(setTheme(_:))
         let row = NSStackView(views: [label, themePicker])
         row.spacing = 16
-        row.translatesAutoresizingMaskIntoConstraints = false
+        let choose = NSButton(title: "Choose…", target: self, action: #selector(chooseFolder(_:)))
+        choose.keyEquivalent = "o"
+        choose.keyEquivalentModifierMask = [.command, .shift]
+        folderPath.lineBreakMode = .byTruncatingMiddle
+        folderPath.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let folderRow = NSStackView(views: [NSTextField(labelWithString: "New notes folder"), folderPath, choose])
+        let stack = NSStackView(views: [row, folderRow])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 16
+        stack.translatesAutoresizingMaskIntoConstraints = false
         let content = panel.contentView!
-        content.addSubview(row)
+        content.addSubview(stack)
         NSLayoutConstraint.activate([
-            row.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-            row.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
-            row.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24)
+            stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24)
         ])
         panel.initialFirstResponder = themePicker
         panel.center()
@@ -165,6 +272,8 @@ final class App: NSObject, NSApplicationDelegate {
     }()
     @objc func showSettings(_ sender: Any?) {
         let panel = settings
+        folderPath.stringValue = NotesFolder.url.path
+        folderPath.toolTip = NotesFolder.url.path
         themePicker.selectItem(withTitle: UserDefaults.standard.string(forKey: "theme") ?? "System")
         panel.makeKeyAndOrderFront(sender)
         panel.makeFirstResponder(themePicker)
@@ -188,10 +297,12 @@ final class App: NSObject, NSApplicationDelegate {
         item(app,"Settings…","showSettings:",",",self)
         item(app,"Check for Updates…",preview ? "previewUpdates:" : "checkForUpdates:","u",preview ? self as AnyObject : updater,[.command,.option])
         app.addItem(.separator());item(app,"Hide GNote","hide:","h",NSApp);item(app,"Quit GNote","terminate:","q",NSApp)
+        NSDocumentController.shared.autosavingDelay = 2
         let file = group("File")
         item(file,"New","newDocument:","n",NSDocumentController.shared)
+        item(file,"New Tab","newWindowForTab:","t")
         item(file,"Open…","openDocument:","o",NSDocumentController.shared)
-        item(file,"Save","saveDocument:","s");item(file,"Save As…","saveDocumentAs:","s",nil,[.command,.shift])
+        item(file,"Save","saveDocument:","s").image = NSImage(systemSymbolName:"square.and.arrow.down",accessibilityDescription:"Save");item(file,"Save As…","saveDocumentAs:","s",nil,[.command,.shift])
         item(file,"Close","performClose:","w")
         let edit = group("Edit")
         for (title,selector,key) in [("Undo","undo:","z"),("Redo","redo:","Z"),("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")] {
