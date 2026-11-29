@@ -14,7 +14,9 @@ A small Apple Silicon Mac editor with numbered lines, native spelling underlines
 | Bullets, numbering, remove list | ⇧⌘8, ⇧⌘7, ⇧⌘0 |
 | Move through selection controls | Tab, Shift-Tab |
 | Dismiss selection | Escape |
-| System, light, dark | ⌥⌘1, ⌥⌘2, ⌥⌘3 |
+| Settings | ⌘, |
+| Choose a theme in Settings | Space, ↑ or ↓, Return |
+| Close Settings | Escape or ⌘W |
 | About, check for updates | ⌥⌘A, ⌥⌘U |
 | Hide, quit | ⌘H, ⌘Q |
 

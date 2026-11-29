@@ -89,6 +89,14 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKScriptMessageHan
     }
 }
 
+private final class SettingsPanel: NSPanel {
+    override func cancelOperation(_ sender: Any?) { performClose(sender) }
+}
+
+private final class ThemePicker: NSPopUpButton {
+    override var acceptsFirstResponder: Bool { true }
+}
+
 final class App: NSObject, NSApplicationDelegate {
     var updater: SPUStandardUpdaterController?
     let preview = Bundle.main.object(forInfoDictionaryKey:"GNotePreview") as? Bool == true
@@ -98,7 +106,37 @@ final class App: NSObject, NSApplicationDelegate {
         alert.informativeText = "Update checks will be available in the published release."
         alert.runModal()
     }
-    var themes: [NSMenuItem] = []
+    private let themePicker = ThemePicker()
+    private lazy var settings: NSPanel = {
+        let panel = SettingsPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 82),
+                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        panel.title = "Settings"
+        panel.isReleasedWhenClosed = false
+        let label = NSTextField(labelWithString: "Theme")
+        themePicker.addItems(withTitles: ["System", "Light", "Dark"])
+        themePicker.setAccessibilityLabel("Theme")
+        themePicker.target = self
+        themePicker.action = #selector(setTheme(_:))
+        let row = NSStackView(views: [label, themePicker])
+        row.spacing = 16
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let content = panel.contentView!
+        content.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            row.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            row.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24)
+        ])
+        panel.initialFirstResponder = themePicker
+        panel.center()
+        return panel
+    }()
+    @objc func showSettings(_ sender: Any?) {
+        let panel = settings
+        themePicker.selectItem(withTitle: UserDefaults.standard.string(forKey: "theme") ?? "System")
+        panel.makeKeyAndOrderFront(sender)
+        panel.makeFirstResponder(themePicker)
+    }
     func applicationWillFinishLaunching(_ notification: Notification) {
         UserDefaults.standard.register(defaults: ["WebContinuousSpellCheckingEnabled":true, "WebKitContinuousSpellCheckingEnabled":true])
         applyTheme()
@@ -115,6 +153,7 @@ final class App: NSObject, NSApplicationDelegate {
         let app = group("GNote")
         if !preview { updater = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil) }
         item(app,"About GNote","orderFrontStandardAboutPanel:","a",NSApp,[.command,.option])
+        item(app,"Settings…","showSettings:",",",self)
         item(app,"Check for Updates…",preview ? "previewUpdates:" : "checkForUpdates:","u",preview ? self as AnyObject : updater,[.command,.option])
         app.addItem(.separator());item(app,"Hide GNote","hide:","h",NSApp);item(app,"Quit GNote","terminate:","q",NSApp)
         let file = group("File")
@@ -130,11 +169,6 @@ final class App: NSObject, NSApplicationDelegate {
         for (title,command,key) in [("Link…","link","k"),("Bold","bold","b"),("Italic","italic","i"),("Bulleted List","ul","8"),("Numbered List","ol","7"),("Remove List","none","0")] {
             item(format,title,"changeFormat:",key,nil,key.first!.isNumber ? [.command,.shift] : [.command]).representedObject = command
         }
-        let view = group("View")
-        for (i,name) in ["System","Light","Dark"].enumerated() {
-            let entry=item(view,name+" Theme","setTheme:",String(i+1),self,[.command,.option]);entry.representedObject=name;themes.append(entry)
-        }
-        applyTheme()
         let windows = group("Window");NSApp.windowsMenu=windows
         item(windows,"Minimize","performMiniaturize:","m")
         item(windows,"Next Window","cycleToNextWindow:","`")
@@ -146,13 +180,14 @@ final class App: NSObject, NSApplicationDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
     }
-    @objc func setTheme(_ sender:NSMenuItem) {
-        UserDefaults.standard.set(sender.representedObject,forKey:"theme");applyTheme()
+    @objc func setTheme(_ sender: NSPopUpButton) {
+        guard let theme = sender.titleOfSelectedItem else { return }
+        UserDefaults.standard.set(theme, forKey: "theme")
+        applyTheme()
     }
     func applyTheme() {
         let theme=UserDefaults.standard.string(forKey:"theme") ?? "System"
         NSApp.appearance = theme=="System" ? nil : NSAppearance(named:theme=="Dark" ? .darkAqua : .aqua)
-        for entry in themes {entry.state = entry.representedObject as? String == theme ? .on : .off}
     }
 }
 let app = NSApplication.shared
