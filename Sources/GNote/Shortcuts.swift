@@ -17,7 +17,8 @@ struct ShortcutEntry: Identifiable {
                     (.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")
                 ]
                 let prefix = modifiers.filter { item.keyEquivalentModifierMask.contains($0.0) }.map { $0.1 }.joined()
-                let key = item.keyEquivalent == "\u{8}" ? "Delete" : item.keyEquivalent.uppercased()
+                let labels = ["\u{8}": "Delete", "\r": "Return", "\u{f700}": "↑", "\u{f701}": "↓"]
+                let key = labels[item.keyEquivalent] ?? item.keyEquivalent.uppercased()
                 entries.append(Self(section: menu.title, action: item.title, keys: prefix + key))
             }
         }

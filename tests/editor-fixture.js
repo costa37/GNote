@@ -150,5 +150,27 @@
     check(!data.getData('text/html').includes('<p></p>'), 'Tight rich clipboard');
   }
   check(clean('<p>Intro</p><p><br></p><ul><li>A</li></ul>').includes('<p><br></p>'), 'Intentional blank line survives');
+  loadNote('<p>First</p><p><strong>Second</strong></p>');
+  selection().collapse(editor.firstChild.firstChild, 0); format('checklist');
+  selection().collapse(editor.lastChild.querySelector('strong').firstChild, 0); format('checklist');
+  check(editor.querySelectorAll(checkSelector).length === 2, 'Create checklist rows');
+  format('check');
+  check(editor.lastChild.querySelector('input:checked'), 'Keyboard toggle');
+  const checklistRange = document.createRange(); checklistRange.selectNodeContents(editor);
+  const checklistCopy = copyRange(checklistRange);
+  check(checklistCopy.getData('text/plain') === '[ ] First\n[x] Second', 'Plain clipboard preserves checked state');
+  selection().collapse(editor.lastChild, 1);
+  format('checkUp');
+  check(editor.firstChild.querySelector('strong')?.textContent === 'Second', 'Move formatted item up');
+  format('checkDown');
+  loadNote(editor.innerHTML);
+  check(editor.lastChild.querySelector('input:checked'), 'Moved state survives reopening');
+  editor.lastChild.querySelector(checkSelector).click();
+  check(editor.lastChild.querySelector('input:not(:checked)'), 'Click to uncheck');
+  selection().collapse(editor.lastChild.querySelector('strong').firstChild,6);
+  key('Enter');
+  check(editor.children.length === 3 && rowMark(editor.lastChild)?.checked === false, 'Continue checklist');
+  loadNote(''); selection().collapse(editor,0); format('checklist');
+  check(editor.querySelector(checkSelector), 'Start empty checklist');
   return 'PASS';
 })()

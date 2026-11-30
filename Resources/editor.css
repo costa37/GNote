@@ -8,3 +8,5 @@
 
 #editor ol ol { list-style-type: lower-alpha; }
 #editor ol ol ol { list-style-type: lower-roman; }
+
+#editor input[type=checkbox]{cursor:pointer;display:inline-block;margin-inline-end:.35em;color:AccentColor;user-select:all}

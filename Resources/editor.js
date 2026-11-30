@@ -18,6 +18,9 @@ function clean(source) {
     if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.data);
     const fragment = document.createDocumentFragment();
     if (node.nodeType !== Node.ELEMENT_NODE || /^(SCRIPT|STYLE|HEAD|IFRAME|OBJECT|SVG|MATH|TEMPLATE)$/.test(node.tagName)) return fragment;
+    if (node.matches('input[type=checkbox]')) {
+      return checkbox(node.hasAttribute('checked'));
+    }
     let tag = ({B:'strong', I:'em'})[node.tagName] || node.localName;
     if (tag === 'div' && !node.querySelector('div,p,ul,ol,li')) tag = 'p';
     const result = ['p','br','strong','em','ul','ol','li','a'].includes(tag) ? document.createElement(tag) : fragment;
@@ -150,9 +153,73 @@ function gutter() {
 function layout(){ cancelAnimationFrame(frame); frame=requestAnimationFrame(()=>{gutter();toolbar();}); }
 function changed(){lineStarts = null;if(loaded && !splittingEmptyItem) window.webkit?.messageHandlers.note.postMessage(editor.querySelector('li + ul, li + ol') ? clean(editor.innerHTML) : editor.innerHTML);layout();}
 function loadNote(html){lineStarts = null;editor.innerHTML=clean(html);loaded=true;editor.focus();layout();}
+function checkbox(checked) {
+  const mark = document.createElement('input');
+  mark.type = 'checkbox';
+  mark.defaultChecked = checked;
+  mark.setAttribute('aria-label', 'Checklist item');
+  mark.tabIndex = -1;
+  return mark;
+}
+const checkSelector = 'input[type=checkbox]';
+function rowAtCaret() {
+  const node = currentRange()?.startContainer;
+  const el = node?.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+  return el?.closest('p,li,div');
+}
+function rowMark(row) { return row?.querySelector(':scope > ' + checkSelector); }
+function selectForEdit(range) {
+  selection().removeAllRanges();
+  selection().addRange(range);
+}
+function insertMark(row) {
+  selection().collapse(row, 0);
+  document.execCommand('insertHTML', false, checkbox(false).outerHTML);
+}
+function toggleMark(mark) {
+  const range = document.createRange();
+  range.selectNode(mark);
+  selectForEdit(range);
+  document.execCommand('insertHTML', false, checkbox(!mark.defaultChecked).outerHTML);
+}
+function checklistCommand(cmd) {
+  let row = rowAtCaret();
+  if (!row && cmd === 'checklist') {
+    document.execCommand('formatBlock', false, 'p');
+    row = rowAtCaret();
+  }
+  if (!row || !editor.contains(row)) return;
+  const mark = rowMark(row);
+  if (cmd === 'checklist') {
+    if (!mark) insertMark(row);
+    else {
+      const range = document.createRange();
+      range.selectNode(mark);
+      selectForEdit(range);
+      document.execCommand('delete');
+    }
+  } else if (mark && cmd === 'check') {
+    toggleMark(mark);
+  } else if (mark) {
+    const up = cmd === 'checkUp';
+    const other = up ? row.previousElementSibling : row.nextElementSibling;
+    if (!rowMark(other)) return;
+    const caret = currentRange();
+    const node = caret.startContainer, offset = caret.startOffset;
+    if (up) other.before(row); else other.after(row);
+    selection().collapse(node, offset);
+    row.scrollIntoView({block:'nearest'});
+    changed();
+  }
+  saved = currentRange()?.cloneRange();
+}
 function format(cmd) {
   const range=currentRange(); if (range) saved=range.cloneRange();
   restore();
+  if (['checklist','check','checkUp','checkDown'].includes(cmd)) {
+    checklistCommand(cmd);
+    return;
+  }
   if (cmd === 'link') {
     const node = currentRange()?.startContainer;
     const anchor = (node?.nodeType === 1 ? node : node?.parentElement)?.closest('a');
@@ -211,6 +278,13 @@ linkBox.querySelector('form').onsubmit = event => {
   toolbar();
 };
 editor.addEventListener('click', event => {
+  const mark = event.target.closest(checkSelector);
+  if (mark) {
+    event.preventDefault();
+    editor.focus();
+    toggleMark(mark);
+    return;
+  }
   const link = event.target.closest('a[href]');
   if (!link || !event.isTrusted || event.button !== 0 || !selection().isCollapsed) return;
   const url = safeURL(link.href);
@@ -244,6 +318,18 @@ list.onchange=()=>format(list.value);
 document.addEventListener('keydown',e=>{
   if(linkBox.open)return;
   const range=currentRange();
+  if (range?.collapsed && e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
+    const row = rowAtCaret(), mark = rowMark(row);
+    if (mark) {
+      e.preventDefault();
+      if (range.comparePoint(row, Array.prototype.indexOf.call(row.childNodes, mark) + 1) > 0)
+        selection().collapse(row, Array.prototype.indexOf.call(row.childNodes, mark) + 1);
+      document.execCommand('insertParagraph');
+      const next = rowAtCaret();
+      if (next && !rowMark(next)) insertMark(next);
+      return;
+    }
+  }
   if (range?.collapsed && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
     if (e.key === 'Tab' && e.shiftKey && editor.contains(document.activeElement)) {
       const prefix = range.cloneRange();
@@ -365,7 +451,9 @@ function clipboardHTML(range) {
 function clipboardText(html, fallback) {
   const root = document.createElement('div');
   root.innerHTML = html;
-  if (!root.querySelector('ol,ul')) return fallback;
+  const checks = root.querySelectorAll(checkSelector);
+  if (!root.querySelector('ol,ul') && !checks.length) return fallback;
+  for (const mark of checks) mark.replaceWith(mark.defaultChecked ? '[x] ' : '[ ] ');
   const lines = [];
   function blocks(container, indent) {
     let inline = '';
