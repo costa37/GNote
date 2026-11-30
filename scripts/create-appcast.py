@@ -45,7 +45,7 @@ def main():
     with (ROOT / "dist/GNote.app/Contents/Info.plist").open("rb") as source:
         info = plistlib.load(source)
     archive = ROOT / f"dist/GNote-{info['CFBundleShortVersionString']}-arm64.zip"
-    signer = ROOT / ".build/artifacts/sparkle/Sparkle/bin/sign_update"
+    signer = Path(os.environ.get("SPARKLE_SDK", ROOT / ".build/artifacts/sparkle/Sparkle")) / "bin/sign_update"
     command = [str(signer), "-p"]
     secret = os.environ.get("SPARKLE_PRIVATE_KEY")
     if secret:

@@ -38,4 +38,14 @@ Settings also controls document font size across open and reopened notes. The ti
 
 Run `PREVIEW=1 bash scripts/build.sh` on an Apple Silicon Mac with Xcode command line tools. The app is written to `dist/GNote.app`. Preview builds do not contact the update feed. To reuse an existing Sparkle 2.10.1 distribution, set SPARKLE_SDK to its unpacked directory.
 
-Release builds use Sparkle's signed update feed from costa37/GNote. Before the first release, generate a dedicated Ed25519 key using Sparkle's generate_keys tool with account com.costa37.GNote and save only its public key to updates/public-key.txt. Keep the same key for all later releases. Bump version.json, build without PREVIEW, and run bash scripts/package.sh. Publish the ZIP, checksum and appcast.xml together in a release tagged v plus the version number.
+## Download and updates
+
+Download the Apple Silicon ZIP from the [latest release](https://github.com/costa37/GNote/releases/latest), quit any running preview, unzip GNote, and move it into Applications. Requires macOS 13 or later. Version 1.0.0 uses ad-hoc signing. macOS may require approval in System Settings → Privacy & Security on first launch. Preview installations need this one manual upgrade. Release builds check for updates using Sparkle.
+
+## Release signing
+
+Version 1.0.0 follows G-Clip’s local release process. Set `AD_HOC_RELEASE=1` for both `bash scripts/build.sh` and `bash scripts/package.sh` to use this mode. The packaging script checks the extracted application signature, creates a checksum, and verifies the Sparkle archive signature against the public key embedded in the app. The matching private key stays in the release Mac’s Keychain under `com.costa37.GNote`. Preserve this key for future updates.
+
+For a Developer ID release, omit `AD_HOC_RELEASE`, set `DEVELOPER_ID_APPLICATION` to the application signing identity and `NOTARY_PROFILE` to a configured notarytool Keychain profile. Packaging then notarizes and staples the app and assesses the extracted ZIP with Gatekeeper.
+
+For each release increase both values in version.json, then publish the ZIP, checksum and appcast.xml together on GitHub under the matching version tag.

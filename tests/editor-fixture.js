@@ -126,5 +126,18 @@
     key('Backspace');
     check([...editor.querySelectorAll(':scope > '+tag+' > li')].map(li => li.textContent).join('|') === 'Parent|Child', 'Promote nested item with text');
   }
+  loadNote('<ol reversed><li value="9"><b>nine words</b></li><li>eight</li></ol>');
+  const word = document.createRange(), bold = editor.querySelector('strong').firstChild;
+  word.setStart(bold, 0); word.setEnd(bold, 4);
+  const copiedWord = copyRange(word);
+  check(copiedWord.getData('text/plain') === 'nine' && copiedWord.getData('text/html') === '<strong>nine</strong>', 'Inline list selection');
+  word.selectNodeContents(editor);
+  check(copyRange(word).getData('text/plain') === '9. nine words\n8. eight', 'Descending explicit ordinals');
+  check(clean('<div><p>a</p><p>b</p></div>') === '<p>a</p><p>b</p>', 'Block wrapper import');
+  loadNote('<p>line</p>'.repeat(1000));
+  window.scrollTo(0, document.body.scrollHeight / 2);
+  gutter();
+  const labels = document.querySelectorAll('#numbers span');
+  check(labels.length > 0 && labels.length < 100 && Number(labels[0].textContent) > 100, 'Scrolled gutter is windowed and correctly numbered');
   return 'PASS';
 })()

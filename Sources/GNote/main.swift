@@ -59,19 +59,33 @@ final class Note: NSDocument {
         super.showWindows()
     }
     private var failedFolder: URL?
+    private var saveRetry: Timer?
+    override func close() {
+        saveRetry?.invalidate()
+        super.close()
+    }
     func update(_ content: String) {
         guard html != content else { return }
         html = content
         updateChangeCount(.changeDone)
-        guard fileURL == nil, failedFolder != NotesFolder.url else { return }
+        if saveRetry == nil || failedFolder != NotesFolder.url { saveNewNote() }
+    }
+    private func saveNewNote() {
+        saveRetry?.invalidate()
+        saveRetry = nil
+        guard fileURL == nil else { return }
         do {
             let url = try NotesFolder.createNote(contents: Data(html.utf8))
             fileURL = url
             fileModificationDate = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             updateChangeCount(.changeCleared)
         } catch {
+            let report = failedFolder != NotesFolder.url
             failedFolder = NotesFolder.url
-            presentError(error)
+            saveRetry = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
+                self?.saveNewNote()
+            }
+            if report { presentError(error) }
         }
     }
     func loadEditor() { controller?.load(html) }

@@ -71,6 +71,12 @@ if [[ "${PREVIEW:-0}" == 1 ]]; then
     /usr/libexec/PlistBuddy -c "Add GNotePreview bool true" "$APP/Contents/Info.plist"
     /usr/libexec/PlistBuddy -c "Set CFBundleShortVersionString $VERSION-preview.21" "$APP/Contents/Info.plist"
 fi
-codesign --force --sign - "$APP"
+if [[ "${PREVIEW:-0}" == 1 || "${AD_HOC_RELEASE:-0}" == 1 ]]; then
+    codesign --force --sign - "$APP"
+else
+    : "${DEVELOPER_ID_APPLICATION:?Set the Developer ID Application signing identity}"
+    codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID_APPLICATION" "$APP"
+    codesign --verify -R 'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$APP"
+fi
 codesign --verify --deep --strict "$APP"
 printf 'Built %s\n' "$APP"
