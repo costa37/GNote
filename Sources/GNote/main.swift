@@ -40,6 +40,15 @@ final class Note: NSDocument {
         controller = editor
         addWindowController(editor)
     }
+    override func showWindows() {
+        if fileURL != nil, let next = controller?.window, !next.isVisible,
+           let current = NSApp.orderedWindows.first(where: {
+               $0 !== next && $0.isVisible && $0.windowController is Editor
+           }), !((current.tabbedWindows ?? []).contains(next)) {
+            current.addTabbedWindow(next, ordered: .above)
+        }
+        super.showWindows()
+    }
     private var failedFolder: URL?
     func update(_ content: String) {
         guard html != content else { return }
