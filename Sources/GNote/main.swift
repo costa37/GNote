@@ -433,6 +433,93 @@ private final class FolderPathLabel: NSTextField {
     override var acceptsFirstResponder: Bool { true }
 }
 
+private struct DocumentSession: Codable {
+    struct Group: Codable {
+        var paths: [String?]
+        var selected: Int
+    }
+    var groups: [Group]
+    static let key = "openDocumentSession"
+
+    static var saved: Self? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
+
+    static func save() {
+        var groups: [Group] = []
+        var seen = Set<NSWindow>()
+        // orderedWindows puts the frontmost group first. Include hidden and minimized tabs too.
+        let windows = NSApp.orderedWindows + NSDocumentController.shared.documents.flatMap {
+            $0.windowControllers.compactMap(\.window)
+        }
+        for window in windows where window is NoteWindow && !seen.contains(window) {
+            let tabs = (window.tabbedWindows ?? [window]).filter { $0.windowController?.document is Note }
+            guard !tabs.isEmpty else { continue }
+            seen.formUnion(tabs)
+            let selected = window.tabGroup?.selectedWindow ?? window
+            groups.append(Group(paths: tabs.map { ($0.windowController?.document as? Note)?.fileURL?.path },
+                                selected: tabs.firstIndex(of: selected) ?? 0))
+        }
+        if let data = try? JSONEncoder().encode(Self(groups: groups)) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    func restore() {
+        let controller = NSDocumentController.shared
+        let launchWindow = controller.currentDocument?.windowControllers.first?.window
+        var untitled = controller.documents.filter { $0.fileURL == nil }
+        for group in groups.reversed() {
+            var last: NSWindow?
+            var selected: NSWindow?
+            for (index, path) in group.paths.enumerated() {
+                let document: NSDocument
+                do {
+                    if let path {
+                        let url = URL(fileURLWithPath: path)
+                        if let existing = controller.document(for: url) {
+                            document = existing
+                        } else {
+                            let type = try controller.typeForContents(of: url)
+                            document = try controller.makeDocument(withContentsOf: url, ofType: type)
+                            controller.addDocument(document)
+                        }
+                    } else if let existing = untitled.popLast() {
+                        document = existing
+                    } else {
+                        document = try controller.openUntitledDocumentAndDisplay(false)
+                    }
+                } catch {
+                    continue // A missing or unreadable note must not block the remaining tabs.
+                }
+                if document.windowControllers.isEmpty { document.makeWindowControllers() }
+                guard let window = document.windowControllers.first?.window else { continue }
+                if let last {
+                    last.addTabbedWindow(window, ordered: .above)
+                } else {
+                    window.tabbingMode = .disallowed
+                    window.makeKeyAndOrderFront(nil)
+                    window.tabbingMode = .preferred
+                }
+                last = window
+                if index == group.selected { selected = window }
+            }
+            (selected ?? last)?.makeKeyAndOrderFront(nil)
+        }
+        // A document opened explicitly from Finder takes focus on launch.
+        launchWindow?.makeKeyAndOrderFront(nil)
+    }
+}
+
+private final class NoteApplication: NSApplication {
+    override func terminate(_ sender: Any?) {
+        // AppKit may close documents before applicationWillTerminate is delivered.
+        DocumentSession.save()
+        super.terminate(sender)
+    }
+}
+
 final class App: NSObject, NSApplicationDelegate {
     @objc func toggleCheckboxSorting(_ sender: Any?) {
         UserDefaults.standard.set(!ChecklistSorting.enabled, forKey: ChecklistSorting.key)
@@ -595,13 +682,18 @@ final class App: NSObject, NSApplicationDelegate {
         let help = group("Help")
         item(help, "Keyboard Shortcuts…", "showShortcuts:", "/", self)
     }
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        // showWritingWindow creates the fallback document after session restoration.
+        false
+    }
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let url = Bundle.main.url(forResource: "GNote", withExtension: "icns"),
            let image = NSImage(contentsOf: url) {
             NSApp.applicationIconImage = image
         }
+        DocumentSession.saved?.restore()
+        if NSDocumentController.shared.documents.isEmpty { showWritingWindow() }
         updater?.startUpdater()
-        showWritingWindow()
         NSApp.activate(ignoringOtherApps: true)
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -631,7 +723,7 @@ final class App: NSObject, NSApplicationDelegate {
         NSApp.appearance = theme=="System" ? nil : NSAppearance(named:theme=="Dark" ? .darkAqua : .aqua)
     }
 }
-let app = NSApplication.shared
+let app = NoteApplication.shared
 let delegate = App()
 app.setActivationPolicy(.regular)
 app.delegate = delegate
