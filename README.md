@@ -27,6 +27,7 @@ Settings also controls document font size across open and reopened notes. The ti
 | Remove an empty list marker or promote a nested item | Delete |
 | Move through selection controls | Tab, Shift-Tab |
 | Dismiss selection | Escape |
+| Search keyboard shortcuts | ⌥⌘/ |
 | Settings | ⌘, |
 | Choose a theme in Settings | Space, ↑ or ↓, Return |
 | Close Settings | Escape or ⌘W |

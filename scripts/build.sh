@@ -10,7 +10,7 @@ SPARKLE="$PWD/.build/artifacts/sparkle/Sparkle"
 if [[ -n "${SPARKLE_SDK:-}" ]]; then
     SPARKLE="$SPARKLE_SDK"
     mkdir -p ".build/$CONFIGURATION"
-    swiftc Sources/GNote/main.swift -target arm64-apple-macos13.0 -O -F "$SPARKLE/Sparkle.xcframework/macos-arm64_x86_64" -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o ".build/$CONFIGURATION/GNote"
+    swiftc Sources/GNote/*.swift -target arm64-apple-macos13.0 -O -F "$SPARKLE/Sparkle.xcframework/macos-arm64_x86_64" -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o ".build/$CONFIGURATION/GNote"
 else
     swift build -c "$CONFIGURATION" --arch arm64 --disable-sandbox
 fi
@@ -69,7 +69,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 if [[ "${PREVIEW:-0}" == 1 ]]; then
     /usr/libexec/PlistBuddy -c "Add GNotePreview bool true" "$APP/Contents/Info.plist"
-    /usr/libexec/PlistBuddy -c "Set CFBundleShortVersionString $VERSION-preview.18" "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set CFBundleShortVersionString $VERSION-preview.19" "$APP/Contents/Info.plist"
 fi
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"

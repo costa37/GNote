@@ -1,4 +1,5 @@
 import Cocoa
+import SwiftUI
 import WebKit
 import Sparkle
 
@@ -441,6 +442,19 @@ final class App: NSObject, NSApplicationDelegate {
         panel.makeKeyAndOrderFront(sender)
         panel.makeFirstResponder(themePicker)
     }
+    private var shortcutsPanel: NSPanel?
+    @objc func showShortcuts(_ sender: Any?) {
+        guard let menu = NSApp.mainMenu else { return }
+        let panel = shortcutsPanel ?? SettingsPanel(contentRect: NSRect(x: 0, y: 0, width: 540, height: 530),
+                                                   styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        panel.title = "Keyboard Shortcuts"
+        panel.minSize = NSSize(width: 380, height: 260)
+        panel.isReleasedWhenClosed = false
+        let guide = ShortcutGuide(entries: ShortcutEntry.catalog(menu: menu), close: { [weak panel] in panel?.close() }, filter: ShortcutFilter())
+        panel.contentView = NSHostingView(rootView: guide)
+        if shortcutsPanel == nil { panel.center(); shortcutsPanel = panel }
+        panel.makeKeyAndOrderFront(sender)
+    }
     func applicationWillFinishLaunching(_ notification: Notification) {
         UserDefaults.standard.register(defaults: ["editorFontSize":16, "WebContinuousSpellCheckingEnabled":true, "WebKitContinuousSpellCheckingEnabled":true])
         applyTheme()
@@ -486,6 +500,8 @@ final class App: NSObject, NSApplicationDelegate {
         let windows = group("Window");NSApp.windowsMenu=windows
         item(windows,"Minimize","performMiniaturize:","m")
         item(windows,"Next Window","cycleToNextWindow:","`")
+        let help = group("Help")
+        item(help, "Keyboard Shortcuts…", "showShortcuts:", "/", self, [.command, .option])
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let url = Bundle.main.url(forResource: "GNote", withExtension: "icns"),
