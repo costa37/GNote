@@ -203,5 +203,24 @@
   }
   format('checklist');
   check(styleAtCaret() === 'none' && editor.textContent === 'Text', 'Toggle off without changing text');
+  for (const size of [12, 16, 32]) {
+    editor.style.fontSize = size + 'px';
+    editor.style.setProperty('--document-font-size', size + 'px');
+    loadNote('<p>+</p>');
+    selection().collapse(editor.firstChild.firstChild, 1);
+    editor.dispatchEvent(new InputEvent('beforeinput', {inputType:'insertText', data:' ', cancelable:true}));
+    key('Enter');
+    loadNote(editor.innerHTML + '<p><br></p>');
+    selection().collapse(editor.lastChild, 0);
+    format('checklist');
+    const rows = [...editor.children];
+    check(rows.length === 3 && rows.every(row => rowMark(row)), 'Shortcut, Return and menu create checkboxes');
+    const grips = rows.map(row => {
+      const style = getComputedStyle(row, '::before');
+      return [style.width, style.height, style.backgroundSize, style.fontSize].join('|');
+    });
+    check(new Set(grips).size === 1, 'Same six-dot grip geometry across entry points');
+    check(rows.every(row => getComputedStyle(rowMark(row)).position === 'absolute' && row.querySelector('br')), 'Empty text line is independent of marker baseline');
+  }
   return 'PASS';
 })()

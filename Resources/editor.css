@@ -13,12 +13,17 @@
 #editor :is(p,li,div):has(> input[type=checkbox]) {position:relative;padding-inline-start:2.44em;min-height:1.55em}
 #editor :is(p,li,div):has(> input[type=checkbox])::before {
   content:"";position:absolute;left:0;top:.29em;width:.85em;height:1em;cursor:grab;
-  color:var(--muted);background:radial-gradient(circle, currentColor 1.2px, transparent 1.5px) 0 0 / .36em .32em;
+  font-size:var(--document-font-size,1rem);color:var(--muted);
+  background:radial-gradient(circle, currentColor 0 38%, transparent 46%) left top / 50% 33.333% round;
+
 }
 #editor input[type=checkbox] {
   appearance:none;font:inherit;display:inline-grid;place-content:center;width:1.03em;height:1.03em;
   margin:0 -1.03em 0 0;transform:translateX(-1.39em);vertical-align:-.12em;border:1.5px solid currentColor;border-radius:.2em;
   color:var(--muted);cursor:pointer;user-select:none;
+}
+#editor:not(.editing-marker) :is(p,li,div) > input[type=checkbox] {
+  position:absolute;inset-inline-start:1.05em;top:.26em;margin:0;transform:none;
 }
 #editor input[type=checkbox]:checked {background:Highlight;border-color:Highlight}
 #editor input[type=checkbox]:checked::after {content:"";width:.47em;height:.25em;border:solid white;border-width:0 0 .13em .13em;transform:translateY(-.05em) rotate(-45deg)}

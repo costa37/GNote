@@ -163,7 +163,16 @@ function gutter() {
 }
 function layout(){ cancelAnimationFrame(frame); frame=requestAnimationFrame(()=>{gutter();toolbar();}); }
 function changed(){lineStarts = null;if(loaded && !splittingEmptyItem) window.webkit?.messageHandlers.note.postMessage(editor.querySelector('li + ul, li + ol') ? clean(editor.innerHTML) : editor.innerHTML);layout();}
-function loadNote(html){lineStarts = null;editor.innerHTML=clean(html);loaded=true;editor.focus();layout();}
+function loadNote(html) {
+  lineStarts = null;
+  editor.innerHTML = clean(html);
+  for (const mark of editor.querySelectorAll('input[type=checkbox]:last-child')) {
+    if (!mark.nextSibling && mark.parentElement.matches('p,div,li')) mark.after(document.createElement('br'));
+  }
+  loaded = true;
+  editor.focus();
+  layout();
+}
 function checkbox(checked) {
   const mark = document.createElement('input');
   mark.type = 'checkbox';
@@ -185,6 +194,7 @@ function selectForEdit(range) {
 }
 function caretAfterMark(mark) {
   if (!mark) return;
+  if (!mark.nextSibling) mark.after(document.createElement('br'));
   let next = mark.nextSibling;
   while (next?.firstChild) next = next.firstChild;
   if (next?.nodeType === Node.TEXT_NODE) selection().collapse(next, 0);
@@ -195,9 +205,16 @@ function caretAfterMark(mark) {
     selectForEdit(range);
   }
 }
+// WebKit's editing commands treat an absolutely positioned input as outside
+// the editable text. Include it in the line only during the native undoable edit.
+function editMarker(command, html) {
+  editor.classList.add('editing-marker');
+  try { document.execCommand(command, false, html); }
+  finally { editor.classList.remove('editing-marker'); }
+}
 function insertMark(row) {
   selection().collapse(row, 0);
-  document.execCommand('insertHTML', false, checkbox(false).outerHTML);
+  editMarker('insertHTML', checkbox(false).outerHTML);
   caretAfterMark(rowMark(row));
 }
 function toggleMark(mark) {
@@ -207,7 +224,7 @@ function toggleMark(mark) {
   const range = document.createRange();
   range.selectNode(mark);
   selectForEdit(range);
-  document.execCommand('insertHTML', false, checkbox(!mark.defaultChecked).outerHTML);
+  editMarker('insertHTML', checkbox(!mark.defaultChecked).outerHTML);
   if (keep && original.startContainer.isConnected) selectForEdit(original);
   else caretAfterMark(rowMark(row));
 }
@@ -225,7 +242,7 @@ function checklistCommand(cmd) {
       const range = document.createRange();
       range.selectNode(mark);
       selectForEdit(range);
-      document.execCommand('delete');
+      editMarker('delete');
     }
   } else if (mark && cmd === 'check') {
     toggleMark(mark);

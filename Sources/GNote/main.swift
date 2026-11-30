@@ -322,7 +322,7 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
         window?.toolbar?.validateVisibleItems()
     }
     @objc private func applyFontSize() {
-        web.callAsyncJavaScript("editor.style.fontSize = size + 'px'; layout()",
+        web.callAsyncJavaScript("editor.style.fontSize = size + 'px'; editor.style.setProperty('--document-font-size', editor.style.fontSize); layout()",
                                 arguments: ["size": UserDefaults.standard.integer(forKey: "editorFontSize")],
                                 in: nil, in: .page, completionHandler: nil)
     }
