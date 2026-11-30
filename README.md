@@ -52,3 +52,7 @@ Version 1.0.0 follows G-Clip’s local release process. Set `AD_HOC_RELEASE=1` f
 For a Developer ID release, omit `AD_HOC_RELEASE`, set `DEVELOPER_ID_APPLICATION` to the application signing identity and `NOTARY_PROFILE` to a configured notarytool Keychain profile. Packaging then notarizes and staples the app and assesses the extracted ZIP with Gatekeeper.
 
 For each release increase both values in version.json, then publish the ZIP, checksum and appcast.xml together on GitHub under the matching version tag.
+
+## Editor regression tests
+
+Run `bash scripts/test-editor.sh` in a logged-in macOS desktop session. The suite opens a temporary WebKit window, checks editing behavior, and measures the painted checkbox caret before and after typing. To run the suite automatically on staged editor, app, or test changes, enable the repository hook once per checkout with `git config --local core.hooksPath .githooks`.

@@ -192,7 +192,10 @@ function selectForEdit(range) {
   selection().removeAllRanges();
   selection().addRange(range);
 }
-function caretAfterMark(mark) {
+// After a marker edit WebKit may keep the old painted caret even when the
+// DOM range is already correct. Refresh once after editing, never on every
+// selectionchange (which would trigger another selectionchange).
+function caretAfterMark(mark, refresh = false) {
   if (!mark) return;
   if (!mark.nextSibling) mark.after(document.createElement('br'));
   let next = mark.nextSibling;
@@ -203,7 +206,7 @@ function caretAfterMark(mark) {
     range.setStartAfter(mark);
     range.collapse(true);
     const current = currentRange();
-    if (!current?.collapsed || current.startContainer !== range.startContainer || current.startOffset !== range.startOffset) selectForEdit(range);
+    if (refresh || !current?.collapsed || current.startContainer !== range.startContainer || current.startOffset !== range.startOffset) selectForEdit(range);
   }
 }
 // WebKit exposes several DOM caret positions around the non-text marker.
@@ -257,7 +260,7 @@ function editMarker(command, html) {
 function insertMark(row) {
   selection().collapse(row, 0);
   editMarker('insertHTML', checkbox(false).outerHTML);
-  caretAfterMark(rowMark(row));
+  caretAfterMark(rowMark(row), true);
 }
 function toggleMark(mark) {
   const row = mark.parentElement;
@@ -268,7 +271,7 @@ function toggleMark(mark) {
   selectForEdit(range);
   editMarker('insertHTML', checkbox(!mark.defaultChecked).outerHTML);
   if (keep && original.startContainer.isConnected) selectForEdit(original);
-  else caretAfterMark(rowMark(row));
+  else caretAfterMark(rowMark(row), true);
 }
 function checklistCommand(cmd) {
   let row = rowAtCaret();
