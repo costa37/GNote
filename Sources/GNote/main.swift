@@ -2,6 +2,14 @@ import Cocoa
 import WebKit
 import Sparkle
 
+private let saveIcon: NSImage? = {
+    guard let url = Bundle.main.url(forResource: "SaveTemplate", withExtension: "svg"),
+          let image = NSImage(contentsOf: url) else { return nil }
+    image.isTemplate = true
+    image.accessibilityDescription = "Save"
+    return image
+}()
+
 private enum NotesFolder {
     static var url: URL {
         if let path = UserDefaults.standard.string(forKey: "notesFolder") {
@@ -197,7 +205,6 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         let item: NSToolbarItem
-        let symbol: String
         switch id.rawValue {
         case "lists":
             let lists = NSMenuToolbarItem(itemIdentifier: id)
@@ -210,29 +217,28 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
             lists.showsIndicator = true
             lists.label = "Lists"
             item = lists
-            symbol = "list.bullet"
+            item.image = NSImage(systemSymbolName: "list.bullet", accessibilityDescription: item.label)
         case "save":
             item = NSToolbarItem(itemIdentifier: id)
             item.label = "Save"
             item.target = note
             item.action = #selector(NSDocument.save(_:))
-            symbol = "square.and.arrow.down"
+            item.image = saveIcon
         case "reveal":
             item = NSToolbarItem(itemIdentifier: id)
             item.label = "Show in Finder"
             item.target = self
             item.action = #selector(showInFinder(_:))
-            symbol = "folder"
+            item.image = NSImage(systemSymbolName: "folder", accessibilityDescription: item.label)
         case "trash":
             item = NSToolbarItem(itemIdentifier: id)
             item.label = "Move to Trash"
             item.target = self
             item.action = #selector(trashNote(_:))
-            symbol = "trash"
+            item.image = NSImage(systemSymbolName: "trash", accessibilityDescription: item.label)
         default: return nil
         }
         item.toolTip = item.label
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: item.label)
         return item
     }
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
@@ -459,7 +465,8 @@ final class App: NSObject, NSApplicationDelegate {
         item(file,"New","newDocument:","n",NSDocumentController.shared)
         item(file,"New Tab","newWindowForTab:","t")
         item(file,"Open…","openDocument:","o",NSDocumentController.shared)
-        item(file,"Save","saveDocument:","s").image = NSImage(systemSymbolName:"square.and.arrow.down",accessibilityDescription:"Save");item(file,"Save As…","saveDocumentAs:","s",nil,[.command,.shift])
+        item(file,"Save","saveDocument:","s").image = saveIcon
+        item(file,"Save As…","saveDocumentAs:","s",nil,[.command,.shift])
         item(file,"Rename…","renameDocument:","r",nil,[.command,.shift])
         item(file,"Show in Finder","showInFinder:","r",nil,[.command,.option])
         item(file,"Move to Trash…","trashNote:",String(UnicodeScalar(0x08)!),nil,[.command])
