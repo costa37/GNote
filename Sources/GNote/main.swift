@@ -47,7 +47,9 @@ final class Note: NSDocument {
         updateChangeCount(.changeDone)
         guard fileURL == nil, failedFolder != NotesFolder.url else { return }
         do {
-            fileURL = try NotesFolder.createNote(contents: Data(html.utf8))
+            let url = try NotesFolder.createNote(contents: Data(html.utf8))
+            fileURL = url
+            fileModificationDate = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             updateChangeCount(.changeCleared)
         } catch {
             failedFolder = NotesFolder.url
@@ -113,8 +115,9 @@ final class NoteWindow: NSWindow {
     }
 }
 
-final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSToolbarDelegate, NSToolbarItemValidation {
     weak var note: Note?
+    private var saveObservation: NSKeyValueObservation?
     let web: WKWebView
     init(note: Note) {
         self.note = note
@@ -153,16 +156,113 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
         badge.setFrameOrigin(NSPoint(x: brand.frame.maxX + 6, y: (footerHeight - badge.frame.height) / 2))
         footer.addSubview(brand)
         footer.addSubview(badge)
+        let toolbar = NSToolbar(identifier: "GNote Document")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        window.toolbarStyle = .unified
+        window.toolbar = toolbar
+        saveObservation = note.observe(\.fileModificationDate, options: [.initial, .new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.refreshSaveStatus() }
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(applyFontSize),
+                                               name: .noteFontChanged, object: nil)
         window.contentMinSize = NSSize(width: 360, height: 240)
         window.center()
         window.setFrameAutosaveName("GNote Writing Window")
         Self.repairFrame(of: window)
         web.configuration.userContentController.add(self, name: "note")
         web.configuration.userContentController.add(self, name: "openLink")
+        web.configuration.userContentController.add(self, name: "renameNote")
         web.uiDelegate = self
         web.navigationDelegate = self
         let url = Bundle.main.url(forResource: "editor", withExtension: "html")!
         web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+    }
+    private let actions = ["reveal", "lists", "save", "trash"].map(NSToolbarItem.Identifier.init(rawValue:))
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace] + actions
+    }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar)
+    }
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        let item: NSToolbarItem
+        let symbol: String
+        switch id.rawValue {
+        case "lists":
+            let lists = NSMenuToolbarItem(itemIdentifier: id)
+            lists.menu = NSMenu()
+            for (title, command) in [("Bulleted List", "ul"), ("Numbered List", "ol"), ("Remove List", "none")] {
+                let entry = lists.menu.addItem(withTitle: title, action: #selector(changeFormat(_:)), keyEquivalent: "")
+                entry.target = self
+                entry.representedObject = command
+            }
+            lists.showsIndicator = true
+            lists.label = "Lists"
+            item = lists
+            symbol = "list.bullet"
+        case "save":
+            item = NSToolbarItem(itemIdentifier: id)
+            item.label = "Save"
+            item.target = note
+            item.action = #selector(NSDocument.save(_:))
+            symbol = "square.and.arrow.down"
+        case "reveal":
+            item = NSToolbarItem(itemIdentifier: id)
+            item.label = "Show in Finder"
+            item.target = self
+            item.action = #selector(showInFinder(_:))
+            symbol = "folder"
+        case "trash":
+            item = NSToolbarItem(itemIdentifier: id)
+            item.label = "Move to Trash"
+            item.target = self
+            item.action = #selector(trashNote(_:))
+            symbol = "trash"
+        default: return nil
+        }
+        item.toolTip = item.label
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: item.label)
+        return item
+    }
+    func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        if ["reveal", "trash"].contains(item.itemIdentifier.rawValue) { return note?.fileURL != nil }
+        return true
+    }
+    @objc func showInFinder(_ sender: Any?) {
+        guard let url = note?.fileURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+    @objc func trashNote(_ sender: Any?) {
+        guard let note, let window, let url = note.fileURL else { return }
+        let alert = NSAlert()
+        alert.messageText = "Move “" + url.lastPathComponent + "” to the Trash?"
+        alert.addButton(withTitle: "Move to Trash")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn, note.fileURL == url else { return }
+            note.save(to: url, ofType: note.fileType ?? "GNote Document", for: .saveOperation) { error in
+                if let error { note.presentError(error); return }
+                do {
+                    try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                    note.close()
+                } catch { note.presentError(error) }
+            }
+        }
+    }
+    private func refreshSaveStatus() {
+        if let date = note?.fileModificationDate {
+            window?.subtitle = "Saved " + DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .medium)
+        } else {
+            window?.subtitle = "Not saved yet"
+        }
+        window?.toolbar?.validateVisibleItems()
+    }
+    @objc private func applyFontSize() {
+        web.callAsyncJavaScript("editor.style.fontSize = size + 'px'; layout()",
+                                arguments: ["size": UserDefaults.standard.integer(forKey: "editorFontSize")],
+                                in: nil, in: .page, completionHandler: nil)
     }
     static func repairFrame(of window: NSWindow) {
         guard let screen = window.screen ?? NSScreen.main else { return }
@@ -185,6 +285,7 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         window?.makeFirstResponder(web)
+        applyFontSize()
         note?.loadEditor()
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy)->Void) {
@@ -208,7 +309,9 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let value = message.body as? String else { return }
-        if message.name == "note" {
+        if message.name == "renameNote" {
+            if note?.fileURL == nil { note?.save(nil) } else { note?.rename(nil) }
+        } else if message.name == "note" {
             note?.update(value)
         } else if message.name == "openLink" {
             openExternalLink(URL(string: value))
@@ -217,12 +320,17 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
     override func close() {
         web.configuration.userContentController.removeScriptMessageHandler(forName: "note")
         web.configuration.userContentController.removeScriptMessageHandler(forName: "openLink")
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "renameNote")
         super.close()
     }
     @objc func changeFormat(_ sender: NSMenuItem) {
         guard let command = sender.representedObject as? String else {return}
         web.callAsyncJavaScript("format(command)", arguments: ["command":command], in: nil, in: .page, completionHandler: nil)
     }
+}
+
+private extension Notification.Name {
+    static let noteFontChanged = Notification.Name("GNoteFontChanged")
 }
 
 private final class SettingsPanel: NSPanel {
@@ -257,9 +365,15 @@ final class App: NSObject, NSApplicationDelegate {
             self.folderPath.toolTip = url.path
         }
     }
+    private let fontPicker = NSPopUpButton()
+    @objc private func setFontSize(_ sender: NSPopUpButton) {
+        guard let size = sender.selectedItem?.tag else { return }
+        UserDefaults.standard.set(size, forKey: "editorFontSize")
+        NotificationCenter.default.post(name: .noteFontChanged, object: nil)
+    }
     private let themePicker = ThemePicker()
     private lazy var settings: NSPanel = {
-        let panel = SettingsPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 134),
+        let panel = SettingsPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 224),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
         panel.title = "Settings"
         panel.isReleasedWhenClosed = false
@@ -273,10 +387,20 @@ final class App: NSObject, NSApplicationDelegate {
         let choose = NSButton(title: "Choose…", target: self, action: #selector(chooseFolder(_:)))
         choose.keyEquivalent = "o"
         choose.keyEquivalentModifierMask = [.command, .shift]
-        folderPath.lineBreakMode = .byTruncatingMiddle
-        folderPath.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let folderRow = NSStackView(views: [NSTextField(labelWithString: "New notes folder"), folderPath, choose])
-        let stack = NSStackView(views: [row, folderRow])
+        for size in [10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48] {
+            fontPicker.addItem(withTitle: "\(size) pt")
+            fontPicker.lastItem?.tag = size
+        }
+        fontPicker.target = self
+        fontPicker.action = #selector(setFontSize(_:))
+        fontPicker.setAccessibilityLabel("Document font size")
+        let fontRow = NSStackView(views: [NSTextField(labelWithString: "Document font size"), fontPicker])
+        folderPath.isSelectable = true
+        folderPath.maximumNumberOfLines = 3
+        folderPath.cell?.wraps = true
+        folderPath.lineBreakMode = .byCharWrapping
+        let folderRow = NSStackView(views: [NSTextField(labelWithString: "New notes folder"), choose])
+        let stack = NSStackView(views: [row, fontRow, folderRow, folderPath])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 16
@@ -284,6 +408,7 @@ final class App: NSObject, NSApplicationDelegate {
         let content = panel.contentView!
         content.addSubview(stack)
         NSLayoutConstraint.activate([
+            folderPath.widthAnchor.constraint(equalTo: stack.widthAnchor),
             stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24)
@@ -294,6 +419,7 @@ final class App: NSObject, NSApplicationDelegate {
     }()
     @objc func showSettings(_ sender: Any?) {
         let panel = settings
+        fontPicker.selectItem(withTag: UserDefaults.standard.integer(forKey: "editorFontSize"))
         folderPath.stringValue = NotesFolder.url.path
         folderPath.toolTip = NotesFolder.url.path
         themePicker.selectItem(withTitle: UserDefaults.standard.string(forKey: "theme") ?? "System")
@@ -301,7 +427,7 @@ final class App: NSObject, NSApplicationDelegate {
         panel.makeFirstResponder(themePicker)
     }
     func applicationWillFinishLaunching(_ notification: Notification) {
-        UserDefaults.standard.register(defaults: ["WebContinuousSpellCheckingEnabled":true, "WebKitContinuousSpellCheckingEnabled":true])
+        UserDefaults.standard.register(defaults: ["editorFontSize":16, "WebContinuousSpellCheckingEnabled":true, "WebKitContinuousSpellCheckingEnabled":true])
         applyTheme()
         let menu = NSMenu()
         NSApp.mainMenu = menu
@@ -326,6 +452,8 @@ final class App: NSObject, NSApplicationDelegate {
         item(file,"Open…","openDocument:","o",NSDocumentController.shared)
         item(file,"Save","saveDocument:","s").image = NSImage(systemSymbolName:"square.and.arrow.down",accessibilityDescription:"Save");item(file,"Save As…","saveDocumentAs:","s",nil,[.command,.shift])
         item(file,"Rename…","renameDocument:","r",nil,[.command,.shift])
+        item(file,"Show in Finder","showInFinder:","r",nil,[.command,.option])
+        item(file,"Move to Trash…","trashNote:",String(UnicodeScalar(0x08)!),nil,[.command])
         item(file,"Close","performClose:","w")
         let edit = group("Edit")
         for (title,selector,key) in [("Undo","undo:","z"),("Redo","redo:","Z"),("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")] {
@@ -344,14 +472,9 @@ final class App: NSObject, NSApplicationDelegate {
         item(windows,"Next Window","cycleToNextWindow:","`")
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let url = Bundle.main.url(forResource: "DockIcon", withExtension: "png"),
+        if let url = Bundle.main.url(forResource: "GNote", withExtension: "icns"),
            let image = NSImage(contentsOf: url) {
-            let tile = NSApp.dockTile
-            let icon = NSImageView(frame: NSRect(origin: .zero, size: tile.size))
-            icon.image = image
-            icon.imageScaling = .scaleAxesIndependently
-            tile.contentView = icon
-            tile.display()
+            NSApp.applicationIconImage = image
         }
         updater?.startUpdater()
         showWritingWindow()

@@ -4,12 +4,16 @@ A small Apple Silicon Mac editor with numbered lines, native spelling underlines
 
 New notes get a timestamped file on the first edit in `~/Downloads/GNote`. Choose a different destination in Settings. Subsequent edits autosave in place. Open documents in tabs and use File → Save or ⌘S to save immediately.
 
+Settings also controls document font size across open and reopened notes. The title bar shows the last saved time and provides Show in Finder, Lists, Save, and Move to Trash.
+
 ## Keyboard
 
 | Action | Shortcut |
 |---|---|
 | New, open, save, save as | ⌘N, ⌘O, ⌘S, ⇧⌘S |
-| Rename the current file | ⇧⌘R |
+| Rename the current file | ⇧⌘R, or Shift-Tab at the start of the first line |
+| Show in Finder | ⌥⌘R |
+| Move to Trash | ⌘Delete |
 | New tab | ⌘T |
 | Next or previous tab | Control-Tab, Control-Shift-Tab |
 | Select tab or jump to last | Control-1 through Control-8, Control-9 |

@@ -194,6 +194,18 @@ document.addEventListener('keydown',e=>{
   if(linkBox.open)return;
   const range=currentRange();
   if (range?.collapsed && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
+    if (e.key === 'Tab' && e.shiftKey && editor.contains(document.activeElement)) {
+      const prefix = range.cloneRange();
+      prefix.setStart(editor, 0);
+      const content = prefix.cloneContents();
+      if (!content.textContent && !content.querySelector('br') &&
+          ![...editor.querySelectorAll('p,div,li')].some(block =>
+            range.comparePoint(block, block.childNodes.length) < 0)) {
+        e.preventDefault();
+        window.webkit?.messageHandlers.renameNote.postMessage('');
+        return;
+      }
+    }
     const node = range.startContainer;
     const item = (node.nodeType === 1 ? node : node.parentElement)?.closest('li');
     if (item && editor.contains(item)) {
