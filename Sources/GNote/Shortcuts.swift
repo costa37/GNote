@@ -47,6 +47,7 @@ struct ShortcutEntry: Identifiable {
         add("Lists", "Remove or outdent an empty item", "Forward Delete")
         add("Link dialog", "Apply link", "Return")
         add("Link dialog", "Cancel link editing", "Escape")
+        add("Settings", "Move between settings", "Tab / ⇧Tab")
         add("Settings", "Choose the new notes folder", "⇧⌘O")
         add("Settings", "Open a settings picker", "Space")
         add("Settings", "Move between picker choices", "↑ / ↓")

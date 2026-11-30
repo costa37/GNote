@@ -421,7 +421,15 @@ private final class SettingsPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) { performClose(sender) }
 }
 
-private final class ThemePicker: NSPopUpButton {
+private final class SettingsPicker: NSPopUpButton {
+    override var acceptsFirstResponder: Bool { true }
+}
+
+private final class SettingsButton: NSButton {
+    override var acceptsFirstResponder: Bool { true }
+}
+
+private final class FolderPathLabel: NSTextField {
     override var acceptsFirstResponder: Bool { true }
 }
 
@@ -444,7 +452,7 @@ final class App: NSObject, NSApplicationDelegate {
         alert.informativeText = "Update checks will be available in the published release."
         alert.runModal()
     }
-    private let folderPath = NSTextField(labelWithString: "")
+    private let folderPath = FolderPathLabel(labelWithString: "")
     @objc private func chooseFolder(_ sender: Any?) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -459,13 +467,13 @@ final class App: NSObject, NSApplicationDelegate {
             self.folderPath.toolTip = url.path
         }
     }
-    private let fontPicker = NSPopUpButton()
+    private let fontPicker = SettingsPicker()
     @objc private func setFontSize(_ sender: NSPopUpButton) {
         guard let size = sender.selectedItem?.tag else { return }
         UserDefaults.standard.set(size, forKey: "editorFontSize")
         NotificationCenter.default.post(name: .noteFontChanged, object: nil)
     }
-    private let themePicker = ThemePicker()
+    private let themePicker = SettingsPicker()
     private lazy var settings: NSPanel = {
         let panel = SettingsPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 224),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -478,7 +486,7 @@ final class App: NSObject, NSApplicationDelegate {
         themePicker.action = #selector(setTheme(_:))
         let row = NSStackView(views: [label, themePicker])
         row.spacing = 16
-        let choose = NSButton(title: "Choose…", target: self, action: #selector(chooseFolder(_:)))
+        let choose = SettingsButton(title: "Choose…", target: self, action: #selector(chooseFolder(_:)))
         choose.keyEquivalent = "o"
         choose.keyEquivalentModifierMask = [.command, .shift]
         for size in [10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48] {
@@ -507,6 +515,11 @@ final class App: NSObject, NSApplicationDelegate {
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24)
         ])
+        panel.autorecalculatesKeyViewLoop = false
+        themePicker.nextKeyView = fontPicker
+        fontPicker.nextKeyView = choose
+        choose.nextKeyView = folderPath
+        folderPath.nextKeyView = themePicker
         panel.initialFirstResponder = themePicker
         panel.center()
         return panel
