@@ -202,8 +202,50 @@ function caretAfterMark(mark) {
     const range = document.createRange();
     range.setStartAfter(mark);
     range.collapse(true);
-    selectForEdit(range);
+    const current = currentRange();
+    if (!current?.collapsed || current.startContainer !== range.startContainer || current.startOffset !== range.startOffset) selectForEdit(range);
   }
+}
+// WebKit exposes several DOM caret positions around the non-text marker.
+function atCheckboxStart(range, mark) {
+  if (!range?.collapsed || !mark) return false;
+  if (range.startContainer.nodeType === Node.TEXT_NODE && range.startOffset > 0) return false;
+  const prefix = range.cloneRange();
+  prefix.setStart(mark.parentNode, 0);
+  const content = prefix.cloneContents();
+  return !content.textContent && !content.querySelector('br,ul,ol');
+}
+function normalizeCheckboxCaret() {
+  const range = currentRange(), mark = rowMark(rowAtCaret());
+  if (range?.startContainer.nodeType !== Node.TEXT_NODE && atCheckboxStart(range, mark)) {
+    caretAfterMark(mark);
+  }
+}
+function moveFromCheckboxStart(key, row) {
+  const backward = key === 'ArrowLeft' || key === 'ArrowUp';
+  const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+  if (!horizontal && key !== 'ArrowUp' && key !== 'ArrowDown') return false;
+  const other = backward ? row.previousElementSibling : row.nextElementSibling;
+  if (key === 'ArrowRight' && row.textContent.length) return false;
+  const isSingleLine = el => el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight) + 1;
+  if (key === 'ArrowDown' && !isSingleLine(row)) return false;
+  if (!other || !rowMark(other)) {
+    // Leave ordinary paragraphs and document boundaries to WebKit, starting
+    // before the marker when moving back so it cannot become an extra stop.
+    if (backward) selection().collapse(row, 0);
+    return false;
+  }
+  if (key === 'ArrowLeft' || (key === 'ArrowUp' && !isSingleLine(other))) {
+    const range = document.createRange();
+    range.selectNodeContents(other);
+    range.collapse(false);
+    selectForEdit(range);
+    if (key === 'ArrowUp') selection().modify('move', 'backward', 'lineboundary');
+    if (!other.textContent) caretAfterMark(rowMark(other));
+  } else {
+    caretAfterMark(rowMark(other));
+  }
+  return true;
 }
 // WebKit's editing commands treat an absolutely positioned input as outside
 // the editable text. Include it in the line only during the native undoable edit.
@@ -242,7 +284,11 @@ function checklistCommand(cmd) {
       const range = document.createRange();
       range.selectNode(mark);
       selectForEdit(range);
-      editMarker('delete');
+      if (mark.nextSibling?.nodeName === 'BR' && row.childNodes.length === 2) {
+        range.selectNodeContents(row);
+        selectForEdit(range);
+        editMarker('insertHTML', '<br>');
+      } else editMarker('delete');
     }
   } else if (mark && cmd === 'check') {
     toggleMark(mark);
@@ -421,6 +467,20 @@ document.addEventListener('keydown',e=>{
     if (cmd) { e.preventDefault(); checklistCommand(cmd); return; }
   }
   const range=currentRange();
+  if (range?.collapsed && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
+    const row = rowAtCaret(), mark = rowMark(row);
+    if (atCheckboxStart(range, mark)) {
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        checklistCommand('checklist');
+        return;
+      }
+      if (moveFromCheckboxStart(e.key, row)) {
+        e.preventDefault();
+        return;
+      }
+    }
+  }
   if (range?.collapsed && e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
     const row = rowAtCaret(), mark = rowMark(row);
     if (mark) {
@@ -603,6 +663,6 @@ editor.addEventListener('paste',e=>{
 });
 editor.addEventListener('drop',e=>e.preventDefault());
 editor.oninput=changed;
-document.addEventListener('selectionchange',toolbar);
+document.addEventListener('selectionchange', () => { normalizeCheckboxCaret(); toolbar(); });
 window.addEventListener('resize',layout);window.addEventListener('scroll',layout);
 document.execCommand('defaultParagraphSeparator',false,'p');

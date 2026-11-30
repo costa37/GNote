@@ -222,5 +222,17 @@
     check(new Set(grips).size === 1, 'Same six-dot grip geometry across entry points');
     check(rows.every(row => getComputedStyle(rowMark(row)).position === 'absolute' && row.querySelector('br')), 'Empty text line is independent of marker baseline');
   }
+  loadNote('<p><input type="checkbox">one</p><p><input type="checkbox" checked><br></p><p><input type="checkbox"><b>two</b></p>');
+  caretAfterMark(rowMark(editor.lastChild));
+  for (const [arrow, index] of [['ArrowUp',1],['ArrowUp',0],['ArrowDown',1],['ArrowDown',2],['ArrowLeft',1]]) {
+    key(arrow); check(rowAtCaret() === editor.children[index], 'Single arrow press ' + arrow);
+  }
+  key('Backspace');
+  check(!rowMark(editor.children[1]) && editor.querySelectorAll(checkSelector).length === 2, 'Remove empty checkbox on first Delete');
+  caretAfterMark(rowMark(editor.lastChild));
+  key('Backspace');
+  check(editor.querySelector('strong')?.textContent === 'two' && !rowMark(editor.lastChild), 'One Delete keeps formatted text');
+  document.execCommand('undo');
+  check(rowMark(editor.lastChild), 'Undo restores the checkbox');
   return 'PASS';
 })()
