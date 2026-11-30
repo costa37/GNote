@@ -69,7 +69,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 if [[ "${PREVIEW:-0}" == 1 ]]; then
     /usr/libexec/PlistBuddy -c "Add GNotePreview bool true" "$APP/Contents/Info.plist"
-    /usr/libexec/PlistBuddy -c "Set CFBundleShortVersionString $VERSION-preview.19" "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set CFBundleShortVersionString $VERSION-preview.20" "$APP/Contents/Info.plist"
 fi
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"

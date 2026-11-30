@@ -501,7 +501,7 @@ final class App: NSObject, NSApplicationDelegate {
         item(windows,"Minimize","performMiniaturize:","m")
         item(windows,"Next Window","cycleToNextWindow:","`")
         let help = group("Help")
-        item(help, "Keyboard Shortcuts…", "showShortcuts:", "/", self, [.command, .option])
+        item(help, "Keyboard Shortcuts…", "showShortcuts:", "/", self)
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let url = Bundle.main.url(forResource: "GNote", withExtension: "icns"),
