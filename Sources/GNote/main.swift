@@ -44,6 +44,22 @@ final class Note: NSDocument {
     private var html = ""
     private var controller: Editor?
     override class var autosavesInPlace: Bool { true }
+    override func prepareSavePanel(_ savePanel: NSSavePanel) -> Bool {
+        guard super.prepareSavePanel(savePanel) else { return false }
+        if fileURL == nil {
+            let folder = NotesFolder.url
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                savePanel.directoryURL = folder
+            } catch {
+                presentError(error)
+                return false
+            }
+        } else if let url = fileURL {
+            savePanel.directoryURL = url.deletingLastPathComponent()
+        }
+        return true
+    }
     override func makeWindowControllers() {
         let editor = Editor(note: self)
         controller = editor

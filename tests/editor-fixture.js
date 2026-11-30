@@ -139,5 +139,16 @@
   gutter();
   const labels = document.querySelectorAll('#numbers span');
   check(labels.length > 0 && labels.length < 100 && Number(labels[0].textContent) > 100, 'Scrolled gutter is windowed and correctly numbered');
+  for (const tag of ['ul', 'ol']) {
+    const legacy = '<p>Two issues:</p><p><' + tag + '><li>First</li><li>Second</li></' + tag + '></p>';
+    loadNote(legacy);
+    check(editor.querySelectorAll(':scope > p').length === 1, 'Legacy wrapper on reopen');
+    const all = document.createRange(); all.selectNodeContents(editor);
+    const data = copyRange(all);
+    const marker = tag === 'ul' ? ['- ', '- '] : ['1. ', '2. '];
+    check(data.getData('text/plain') === 'Two issues:\n' + marker[0] + 'First\n' + marker[1] + 'Second', 'Tight paragraph/list plain clipboard');
+    check(!data.getData('text/html').includes('<p></p>'), 'Tight rich clipboard');
+  }
+  check(clean('<p>Intro</p><p><br></p><ul><li>A</li></ul>').includes('<p><br></p>'), 'Intentional blank line survives');
   return 'PASS';
 })()

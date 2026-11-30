@@ -10,7 +10,10 @@ function safeURL(value) {
 // Convert browser and native clipboard variants to a small semantic HTML vocabulary.
 function clean(source) {
   const template = document.createElement('template');
-  template.innerHTML = source;
+  // Older notes can contain a standalone list wrapped in a paragraph.
+  // HTML parsers insert empty paragraphs on either side of that invalid wrapper.
+  template.innerHTML = source.replace(/<p>(?=<(?:ul|ol)\b)/gi, '')
+    .replace(/(<\/(?:ul|ol)>)<\/p>/gi, '$1');
   function convert(node) {
     if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.data);
     const fragment = document.createDocumentFragment();
