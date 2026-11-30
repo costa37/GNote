@@ -165,6 +165,18 @@ final class NoteWindow: NSWindow {
 
 private let listStyles = [("Bullets", "ul", "8"), ("Numbering", "ol", "7"), ("Checkbox", "checklist", "")]
 
+private enum ChecklistSorting {
+    static let key = "autoSortCheckboxes"
+    static var enabled: Bool { UserDefaults.standard.bool(forKey: key) }
+    static func addItem(to menu: NSMenu, target: App) {
+        menu.addItem(.separator())
+        let entry = menu.addItem(withTitle: "Auto-sort Checkboxes", action: #selector(App.toggleCheckboxSorting(_:)), keyEquivalent: "s")
+        entry.keyEquivalentModifierMask = [.command, .option, .shift]
+        entry.target = target
+        entry.state = enabled ? .on : .off
+    }
+}
+
 final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSToolbarDelegate, NSToolbarItemValidation {
     weak var note: Note?
     private var saveObservation: NSKeyValueObservation?
@@ -214,6 +226,7 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
         saveObservation = note.observe(\.fileModificationDate, options: [.initial, .new]) { [weak self] _, _ in
             DispatchQueue.main.async { self?.refreshSaveStatus() }
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(applyCheckboxSorting), name: .checkboxSortingChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(applyFontSize),
                                                name: .noteFontChanged, object: nil)
         window.contentMinSize = NSSize(width: 360, height: 240)
@@ -244,6 +257,7 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
             entry.representedObject = command
             entry.state = command == caretStyle ? .on : .off
         }
+        if let app = NSApp.delegate as? App { ChecklistSorting.addItem(to: menu, target: app) }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.isFlipped ? button.bounds.maxY : button.bounds.minY), in: button)
     }
     private let actions = ["reveal", "lists", "save", "trash"].map(NSToolbarItem.Identifier.init(rawValue:))
@@ -321,6 +335,10 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
         }
         window?.toolbar?.validateVisibleItems()
     }
+    @objc private func applyCheckboxSorting() {
+        web.callAsyncJavaScript("autoSortCheckboxes = enabled", arguments: ["enabled": ChecklistSorting.enabled],
+                                in: nil, in: .page, completionHandler: nil)
+    }
     @objc private func applyFontSize() {
         web.callAsyncJavaScript("editor.style.fontSize = size + 'px'; editor.style.setProperty('--document-font-size', editor.style.fontSize); layout()",
                                 arguments: ["size": UserDefaults.standard.integer(forKey: "editorFontSize")],
@@ -347,6 +365,7 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         window?.makeFirstResponder(web)
+        applyCheckboxSorting()
         applyFontSize()
         note?.loadEditor()
     }
@@ -394,6 +413,7 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
 }
 
 private extension Notification.Name {
+    static let checkboxSortingChanged = Notification.Name("GNoteCheckboxSortingChanged")
     static let noteFontChanged = Notification.Name("GNoteFontChanged")
 }
 
@@ -406,6 +426,16 @@ private final class ThemePicker: NSPopUpButton {
 }
 
 final class App: NSObject, NSApplicationDelegate {
+    @objc func toggleCheckboxSorting(_ sender: Any?) {
+        UserDefaults.standard.set(!ChecklistSorting.enabled, forKey: ChecklistSorting.key)
+        NotificationCenter.default.post(name: .checkboxSortingChanged, object: nil)
+    }
+    @objc func validateMenuItem(_ entry: NSMenuItem) -> Bool {
+        if entry.action == #selector(toggleCheckboxSorting(_:)) {
+            entry.state = ChecklistSorting.enabled ? .on : .off
+        }
+        return true
+    }
     var updater: SPUStandardUpdaterController?
     let preview = Bundle.main.object(forInfoDictionaryKey:"GNotePreview") as? Bool == true
     @objc func previewUpdates(_ sender: Any?) {
@@ -504,7 +534,7 @@ final class App: NSObject, NSApplicationDelegate {
         panel.makeKeyAndOrderFront(sender)
     }
     func applicationWillFinishLaunching(_ notification: Notification) {
-        UserDefaults.standard.register(defaults: ["editorFontSize":16, "WebContinuousSpellCheckingEnabled":true, "WebKitContinuousSpellCheckingEnabled":true])
+        UserDefaults.standard.register(defaults: [ChecklistSorting.key:true, "editorFontSize":16, "WebContinuousSpellCheckingEnabled":true, "WebKitContinuousSpellCheckingEnabled":true])
         applyTheme()
         let menu = NSMenu()
         NSApp.mainMenu = menu
@@ -545,6 +575,7 @@ final class App: NSObject, NSApplicationDelegate {
         for (title, command, key) in listStyles {
             item(lists, title, "changeFormat:", key, nil, key.isEmpty ? [] : [.command, .shift]).representedObject = command
         }
+        ChecklistSorting.addItem(to: lists, target: self)
         let windows = group("Window");NSApp.windowsMenu=windows
         item(windows,"Minimize","performMiniaturize:","m")
         item(windows,"Next Window","cycleToNextWindow:","`")

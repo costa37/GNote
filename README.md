@@ -6,6 +6,8 @@ New notes get a timestamped file on the first edit in `~/Downloads/GNote`. Choos
 
 Settings also controls document font size across open and reopened notes. The title bar shows the last saved time and provides Show in Finder, Lists, Save, and Move to Trash.
 
+Checkbox auto-sorting is enabled by default. Checking an item sends it to the end of its contiguous checklist and leaves the caret on the row that took its place. Unchecking sends the item to the top with the caret. Change this preference in Lists → Auto-sort Checkboxes. It applies to future toggles across all notes. Manual moves keep their order across saves and reopening. Changing the setting does not rearrange existing rows.
+
 ## Keyboard
 
 | Action | Shortcut |

@@ -150,6 +150,7 @@
     check(!data.getData('text/html').includes('<p></p>'), 'Tight rich clipboard');
   }
   check(clean('<p>Intro</p><p><br></p><ul><li>A</li></ul>').includes('<p><br></p>'), 'Intentional blank line survives');
+  autoSortCheckboxes = false;
   loadNote('<p>First</p><p><strong>Second</strong></p>');
   selection().collapse(editor.firstChild.firstChild, 0); format('checklist');
   selection().collapse(editor.lastChild.querySelector('strong').firstChild, 0); format('checklist');
@@ -234,5 +235,31 @@
   check(editor.querySelector('strong')?.textContent === 'two' && !rowMark(editor.lastChild), 'One Delete keeps formatted text');
   document.execCommand('undo');
   check(rowMark(editor.lastChild), 'Undo restores the checkbox');
+  autoSortCheckboxes = true;
+  loadNote('<p><input type=checkbox>Other</p><p><br></p><p><input type=checkbox>A</p><p><input type=checkbox>B</p><p><input type=checkbox><strong>C</strong></p><p><input type=checkbox>D</p><p>Heading</p><p><input type=checkbox>Separate</p>');
+  const rows = () => [...editor.children].slice(2,6);
+  const order = () => rows().map(r=>r.textContent).join('');
+  caretAfterMark(rowMark(rows()[2]));
+  format('check');
+  check(order()==='ABDC' && rowAtCaret()===rows()[2] && rowMark(rows()[3]).checked, 'Check moves third row to bottom with caret on D');
+  document.execCommand('undo');
+  check(order()==='ABCD' && !rowMark(rows()[2]).checked,'Undo restores position and state');
+  document.execCommand('redo');
+  check(order()==='ABDC' && rowMark(rows()[3]).checked,'Redo restores sorted position and state');
+  rowMark(rows()[3]).click();
+  check(order()==='CABD' && rowAtCaret()===rows()[0] && !rowMark(rows()[0]).checked, 'Uncheck moves to top with focus');
+  check(rows()[0].querySelector('strong')?.textContent==='C' && editor.lastChild.textContent==='Separate', 'Formatting and checklist boundaries');
+  caretAfterMark(rowMark(rows()[3])); format('check');
+  check(order()==='CABD' && rowAtCaret()===rows()[3], 'Checking last row retains focus');
+  loadNote(editor.innerHTML);
+  check(order()==='CABD' && rowMark(rows()[3]).checked, 'Saved order and checked state survive reopening');
+  caretAfterMark(rowMark(rows()[3])); format('checkUp');
+  check(order()==='CADB' && rowMark(rows()[2]).checked, 'Manual move overrides automatic position');
+  loadNote(editor.innerHTML);
+  check(order()==='CADB' && rowMark(rows()[2]).checked, 'Manual position survives reopening with sorting on');
+  autoSortCheckboxes = false; autoSortCheckboxes = true;
+  check(order()==='CADB', 'Enabling sorting leaves manual order alone');
+  caretAfterMark(rowMark(rows()[2])); format('check');
+  check(order()==='DCAB' && rowAtCaret()===rows()[0], 'Next change of status moves the manually positioned row');
   return 'PASS';
 })()

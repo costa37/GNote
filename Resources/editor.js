@@ -262,14 +262,68 @@ function insertMark(row) {
   editMarker('insertHTML', checkbox(false).outerHTML);
   caretAfterMark(rowMark(row), true);
 }
+let autoSortCheckboxes = true;
+function checklistGroup(row) {
+  const group = [row];
+  for (const [step, add] of [['previousSibling','unshift'], ['nextSibling','push']]) {
+    let sibling = row[step];
+    while (sibling) {
+      if (sibling.nodeType === Node.TEXT_NODE && !sibling.length) { sibling = sibling[step]; continue; }
+      if (sibling.nodeType !== Node.ELEMENT_NODE || !rowMark(sibling)) break;
+      group[add](sibling);
+      sibling = sibling[step];
+    }
+  }
+  return group;
+}
+
+// WebKit restores the original input element on Undo and reuses its
+// replacement on Redo. Restore the corresponding row position in that edit.
+const sortHistory = new WeakMap();
+const markerChanges = new MutationObserver(() => {});
+function rememberMove(mark, operation, neighbor, after) {
+  const positions = sortHistory.get(mark) || {};
+  positions[operation] = {neighbor, after};
+  sortHistory.set(mark, positions);
+}
+function restoreSortedPosition(event) {
+  const changes = markerChanges.takeRecords();
+  if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return;
+  for (const change of changes) for (const node of change.addedNodes) {
+    const position = sortHistory.get(node)?.[event.inputType];
+    const row = node.parentElement;
+    if (!position || !row || rowMark(row) !== node || !editor.contains(row)) continue;
+    const {neighbor, after} = position;
+    if (neighbor.parentNode !== row.parentNode) continue;
+    if (after) neighbor.after(row); else neighbor.before(row);
+    caretAfterMark(node, true);
+  }
+}
 function toggleMark(mark) {
   const row = mark.parentElement;
+  const checked = !mark.defaultChecked;
+  const group = autoSortCheckboxes ? checklistGroup(row) : [row];
+  const index = group.indexOf(row);
+  const destination = checked ? group[group.length - 1] : group[0];
   const original = currentRange()?.cloneRange();
   const keep = original && row.contains(original.startContainer) && original.startContainer.nodeType === Node.TEXT_NODE;
   const range = document.createRange();
   range.selectNode(mark);
   selectForEdit(range);
-  editMarker('insertHTML', checkbox(!mark.defaultChecked).outerHTML);
+  editMarker('insertHTML', checkbox(checked).outerHTML);
+  const replacement = rowMark(row);
+  if (destination !== row && replacement?.defaultChecked === checked) {
+    const successor = group[index + 1];
+    rememberMove(mark, 'historyUndo', successor || group[index - 1], !successor);
+    rememberMove(replacement, 'historyRedo', destination, checked);
+    markerChanges.observe(editor, {subtree:true, childList:true});
+    if (checked) destination.after(row); else destination.before(row);
+    const focusRow = checked ? successor : row;
+    caretAfterMark(rowMark(focusRow), true);
+    focusRow.scrollIntoView({block:'nearest'});
+    changed();
+    return;
+  }
   if (keep && original.startContainer.isConnected) selectForEdit(original);
   else caretAfterMark(rowMark(row), true);
 }
@@ -406,9 +460,7 @@ editor.addEventListener('pointerdown', event => {
   if (event.clientX < bounds.left || event.clientX >= box.left ||
       event.clientY > box.bottom + 4) return;
   event.preventDefault();
-  const group = [row];
-  while (rowMark(group[0].previousElementSibling)) group.unshift(group[0].previousElementSibling);
-  while (rowMark(group[group.length-1].nextElementSibling)) group.push(group[group.length-1].nextElementSibling);
+  const group = checklistGroup(row);
   drag = {row, group, pointer:event.pointerId};
   editor.setPointerCapture(event.pointerId);
 });
@@ -665,7 +717,7 @@ editor.addEventListener('paste',e=>{
   else document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));
 });
 editor.addEventListener('drop',e=>e.preventDefault());
-editor.oninput=changed;
+editor.oninput = event => { restoreSortedPosition(event); changed(); };
 document.addEventListener('selectionchange', () => { normalizeCheckboxCaret(); toolbar(); });
 window.addEventListener('resize',layout);window.addEventListener('scroll',layout);
 document.execCommand('defaultParagraphSeparator',false,'p');
