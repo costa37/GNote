@@ -172,5 +172,28 @@
   check(editor.children.length === 3 && rowMark(editor.lastChild)?.checked === false, 'Continue checklist');
   loadNote(''); selection().collapse(editor,0); format('checklist');
   check(editor.querySelector(checkSelector), 'Start empty checklist');
+  loadNote('<p>+</p><ul><li>bullet</li></ul><ol><li>number</li></ol>');
+  selection().collapse(editor.firstChild.firstChild, 1);
+  editor.dispatchEvent(new InputEvent('beforeinput', {inputType:'insertText', data:' ', cancelable:true}));
+  check(rowMark(editor.firstChild) && !editor.textContent.includes('+'), 'Plus and space makes checkbox');
+  document.execCommand('insertText', false, 'task');
+  check(editor.firstChild.textContent === 'task' && editor.firstChild.firstChild.matches(checkSelector), 'Typing after checkbox');
+  const label = editor.firstChild.querySelector('input').nextSibling;
+  selection().collapse(label, 2);
+  editor.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',metaKey:true,altKey:true,bubbles:true,cancelable:true}));
+  check(rowMark(editor.firstChild).checked && selection().anchorNode === label && selection().anchorOffset === 2, 'Toggle keeps text caret');
+  for (const size of [12,24,48]) {
+    editor.style.fontSize = size+'px';
+    check(Math.abs(rowMark(editor.firstChild).getBoundingClientRect().width - size*1.03) < 1, 'Checkbox scales with text');
+    for (const li of editor.querySelectorAll('li')) check(parseFloat(getComputedStyle(li,'::marker').fontSize) === size, 'List marker size');
+  }
+  loadNote('<p><input type="checkbox">A</p><p><input type="checkbox" checked>B</p>');
+  editor.setPointerCapture = () => {};
+  editor.releasePointerCapture = () => editor.dispatchEvent(new Event('lostpointercapture'));
+  const first = editor.firstChild, last = editor.lastChild;
+  const rect = first.getBoundingClientRect();
+  first.dispatchEvent(new PointerEvent('pointerdown',{pointerId:1,clientX:rect.left+2,clientY:rect.top+5,bubbles:true,cancelable:true}));
+  editor.dispatchEvent(new PointerEvent('pointerup',{pointerId:1,clientY:last.getBoundingClientRect().bottom,bubbles:true}));
+  check(editor.lastChild === first && rowMark(editor.firstChild).checked, 'Drag grip reorders rows with state');
   return 'PASS';
 })()

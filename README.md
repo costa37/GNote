@@ -22,9 +22,9 @@ Settings also controls document font size across open and reopened notes. The ti
 | Cut, copy, paste, select all | ⌘X, ⌘C, ⌘V, ⌘A |
 | Bold, italic, link | ⌘B, ⌘I, ⌘K |
 | Bullets, numbering, remove list | ⇧⌘8, ⇧⌘7, ⇧⌘0 |
-| Add or remove a checkbox on the current line | ⇧⌘9 |
+| Start a checkbox at the beginning of a line | + then Space |
 | Check or uncheck the current item | ⌥⌘Return |
-| Move a checklist item up or down within adjacent checklist rows | ⌥⌘↑ or ⌥⌘↓ |
+| Move a checklist item up or down within adjacent checklist rows (or drag the dotted handle) | ⌥⌘↑ or ⌥⌘↓ |
 | Continue a list, including an empty item | Return |
 | Nest under the preceding item, promote one level | Tab, Shift-Tab |
 | Remove a marker at the start of an item or promote a nested item | Delete |

@@ -172,15 +172,33 @@ function selectForEdit(range) {
   selection().removeAllRanges();
   selection().addRange(range);
 }
+function caretAfterMark(mark) {
+  if (!mark) return;
+  let next = mark.nextSibling;
+  while (next?.firstChild) next = next.firstChild;
+  if (next?.nodeType === Node.TEXT_NODE) selection().collapse(next, 0);
+  else {
+    const range = document.createRange();
+    range.setStartAfter(mark);
+    range.collapse(true);
+    selectForEdit(range);
+  }
+}
 function insertMark(row) {
   selection().collapse(row, 0);
   document.execCommand('insertHTML', false, checkbox(false).outerHTML);
+  caretAfterMark(rowMark(row));
 }
 function toggleMark(mark) {
+  const row = mark.parentElement;
+  const original = currentRange()?.cloneRange();
+  const keep = original && row.contains(original.startContainer) && original.startContainer.nodeType === Node.TEXT_NODE;
   const range = document.createRange();
   range.selectNode(mark);
   selectForEdit(range);
   document.execCommand('insertHTML', false, checkbox(!mark.defaultChecked).outerHTML);
+  if (keep && original.startContainer.isConnected) selectForEdit(original);
+  else caretAfterMark(rowMark(row));
 }
 function checklistCommand(cmd) {
   let row = rowAtCaret();
@@ -293,6 +311,52 @@ editor.addEventListener('click', event => {
     window.webkit.messageHandlers.openLink.postMessage(url);
   }
 });
+// The grip is drawn by CSS, so it never enters saved notes or the clipboard.
+let drag;
+editor.addEventListener('pointerdown', event => {
+  if (event.button !== 0) return;
+  if (event.target.matches(checkSelector)) { event.preventDefault(); return; }
+  const row = event.target.closest('p,li,div');
+  if (!rowMark(row) || event.target !== row) return;
+  const box = rowMark(row).getBoundingClientRect();
+  const bounds = row.getBoundingClientRect();
+  if (event.clientX < bounds.left || event.clientX >= box.left ||
+      event.clientY > box.bottom + 4) return;
+  event.preventDefault();
+  const group = [row];
+  while (rowMark(group[0].previousElementSibling)) group.unshift(group[0].previousElementSibling);
+  while (rowMark(group[group.length-1].nextElementSibling)) group.push(group[group.length-1].nextElementSibling);
+  drag = {row, group, pointer:event.pointerId};
+  editor.setPointerCapture(event.pointerId);
+});
+const dropLine = document.createElement('div');
+dropLine.id = 'check-drop-line';
+document.body.append(dropLine);
+function targetAt(y) {
+  return drag.group.find(row => {
+    const rect = row.getBoundingClientRect();
+    return y < rect.top + rect.height / 2;
+  });
+}
+editor.addEventListener('pointermove', event => {
+  if (drag?.pointer !== event.pointerId) return;
+  const next = targetAt(event.clientY);
+  const rect = (next || drag.group[drag.group.length-1]).getBoundingClientRect();
+  Object.assign(dropLine.style, {display:'block', left:rect.left+'px', width:rect.width+'px',
+    top:(next ? rect.top : rect.bottom)+'px'});
+});
+editor.addEventListener('pointerup', event => {
+  if (drag?.pointer !== event.pointerId) return;
+  const next = targetAt(event.clientY), {row, group} = drag;
+  if (next !== row && next !== row.nextElementSibling && (next || row !== group[group.length-1])) {
+    if (next) next.before(row); else group[group.length-1].after(row);
+    changed();
+  }
+  editor.focus();
+  caretAfterMark(rowMark(row));
+  editor.releasePointerCapture(event.pointerId);
+});
+editor.addEventListener('lostpointercapture', () => { drag = null; dropLine.style.display = 'none'; });
 editor.addEventListener('beforeinput', event => {
   if (event.inputType !== 'insertText' || event.data !== ' ' || event.isComposing) return;
   const caret = currentRange();
@@ -306,10 +370,11 @@ editor.addEventListener('beforeinput', event => {
   for (const br of content.querySelectorAll('br')) br.replaceWith('\n');
   for (const child of content.querySelectorAll('p,div,li,ul,ol')) child.append('\n');
   const marker = content.textContent.split('\n').pop();
-  if (marker !== '-' && marker !== '1.') return;
+  if (!['-', '1.', '+'].includes(marker) || rowMark(block)) return;
   event.preventDefault();
   for (let i = 0; i < marker.length; i++) selection().modify('extend', 'backward', 'character');
   document.execCommand('delete');
+  if (marker === '+') { checklistCommand('checklist'); return; }
   document.execCommand(marker === '-' ? 'insertUnorderedList' : 'insertOrderedList');
 });
 bar.addEventListener('mousedown',e=>{if(e.target.closest('button'))e.preventDefault();});
@@ -317,6 +382,10 @@ bar.addEventListener('click',e=>{const cmd=e.target.closest('button')?.dataset.c
 list.onchange=()=>format(list.value);
 document.addEventListener('keydown',e=>{
   if(linkBox.open)return;
+  if (e.metaKey && e.altKey && !e.shiftKey && !e.ctrlKey && rowMark(rowAtCaret())) {
+    const cmd = {Enter:'check', ArrowUp:'checkUp', ArrowDown:'checkDown'}[e.key];
+    if (cmd) { e.preventDefault(); checklistCommand(cmd); return; }
+  }
   const range=currentRange();
   if (range?.collapsed && e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
     const row = rowAtCaret(), mark = rowMark(row);

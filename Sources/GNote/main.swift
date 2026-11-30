@@ -240,7 +240,7 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
         case "lists":
             let lists = NSMenuToolbarItem(itemIdentifier: id)
             lists.menu = NSMenu()
-            for (title, command) in [("Bulleted List", "ul"), ("Numbered List", "ol"), ("Remove List", "none"), ("Add or Remove Checkbox", "checklist"), ("Check or Uncheck Item", "check"), ("Move Item Up", "checkUp"), ("Move Item Down", "checkDown")] {
+            for (title, command) in [("Bulleted List", "ul"), ("Numbered List", "ol"), ("Remove List", "none"), ("Checkbox", "checklist")] {
                 let entry = lists.menu.addItem(withTitle: title, action: #selector(changeFormat(_:)), keyEquivalent: "")
                 entry.target = self
                 entry.representedObject = command
@@ -528,10 +528,7 @@ final class App: NSObject, NSApplicationDelegate {
             item(lists, title, "changeFormat:", key, nil, [.command, .shift]).representedObject = command
         }
         lists.addItem(.separator())
-        item(lists, "Add or Remove Checkbox", "changeFormat:", "9", nil, [.command, .shift]).representedObject = "checklist"
-        for (title, command, key) in [("Check or Uncheck Item", "check", "\r"), ("Move Item Up", "checkUp", "\u{f700}"), ("Move Item Down", "checkDown", "\u{f701}")] {
-            item(lists, title, "changeFormat:", key, nil, [.command, .option]).representedObject = command
-        }
+        item(lists, "Checkbox", "changeFormat:", "").representedObject = "checklist"
         let windows = group("Window");NSApp.windowsMenu=windows
         item(windows,"Minimize","performMiniaturize:","m")
         item(windows,"Next Window","cycleToNextWindow:","`")
