@@ -52,6 +52,18 @@ function listAt(range) {
   const n = range.startContainer;
   return (n.nodeType === 1 ? n : n.parentElement).closest('ul,ol');
 }
+function outdentItem(item, caret) {
+  const list = item.parentElement;
+  const parentItem = list.parentElement;
+  if (parentItem?.matches('li')) {
+    // WebKit's native outdent expects its own editing layout. Saved and pasted
+    // lists use semantic HTML, with the nested list inside the parent item.
+    const node = caret.startContainer, offset = caret.startOffset;
+    parentItem.after(list);
+    selection().collapse(node, offset);
+  }
+  document.execCommand('outdent');
+}
 function toolbar() {
   if (linkBox.open) return;
   const navigating = bar.contains(document.activeElement);
@@ -211,7 +223,7 @@ document.addEventListener('keydown',e=>{
     if (item && editor.contains(item)) {
       if (e.key === 'Tab') {
         e.preventDefault();
-        if (e.shiftKey) document.execCommand('outdent');
+        if (e.shiftKey) outdentItem(item, range);
         else if (item.previousElementSibling) document.execCommand('indent');
         return;
       }
@@ -230,10 +242,18 @@ document.addEventListener('keydown',e=>{
         changed();
         return;
       }
-      if (empty && !e.shiftKey && (e.key === 'Backspace' || e.key === 'Delete')) {
-        e.preventDefault();
-        document.execCommand('outdent');
-        return;
+      if (!e.shiftKey && (e.key === 'Backspace' || (empty && e.key === 'Delete'))) {
+        const prefix = range.cloneRange();
+        prefix.setStart(item, 0);
+        const before = prefix.cloneContents();
+        const atMarker = !before.textContent && !before.querySelector('br,ul,ol') &&
+          ![...item.querySelectorAll('p,div')].some(block =>
+            range.comparePoint(block, block.childNodes.length) < 0);
+        if (empty || atMarker) {
+          e.preventDefault();
+          outdentItem(item, range);
+          return;
+        }
       }
     }
   }

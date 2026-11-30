@@ -108,5 +108,23 @@
   const partial = document.createRange();
   partial.selectNodeContents(editor.querySelectorAll('li')[1]);
   check(copyRange(partial).getData('text/plain') === '5. selected', 'Partial numbering');
+  for (const tag of ['ul', 'ol']) {
+    loadNote(`<${tag}><li>Before</li><li><strong>Keep me</strong></li><li>After</li></${tag}>`);
+    let text = editor.querySelector('strong').firstChild;
+    selection().collapse(text, 1);
+    const mid = new KeyboardEvent('keydown', {key:'Backspace', bubbles:true, cancelable:true});
+    editor.dispatchEvent(mid);
+    check(!mid.defaultPrevented, 'Inside item uses ordinary character deletion');
+    selection().collapse(text, 0);
+    key('Backspace');
+    check(editor.querySelector('strong')?.textContent === 'Keep me' && !editor.querySelector('strong').closest('li'), 'Remove marker, preserve formatted text');
+    check([...editor.querySelectorAll('li')].map(li => li.textContent).join('|') === 'Before|After', 'Sibling markers remain');
+    document.execCommand('undo');
+    check(editor.querySelector('strong')?.closest('li'), 'Undo restores marker');
+    loadNote(`<${tag}><li>Parent<${tag}><li>Child</li></${tag}></li></${tag}>`);
+    selection().collapse(editor.querySelector('li li').firstChild,0);
+    key('Backspace');
+    check([...editor.querySelectorAll(':scope > '+tag+' > li')].map(li => li.textContent).join('|') === 'Parent|Child', 'Promote nested item with text');
+  }
   return 'PASS';
 })()

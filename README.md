@@ -24,7 +24,7 @@ Settings also controls document font size across open and reopened notes. The ti
 | Bullets, numbering, remove list | ⇧⌘8, ⇧⌘7, ⇧⌘0 |
 | Continue a list, including an empty item | Return |
 | Nest under the preceding item, promote one level | Tab, Shift-Tab |
-| Remove an empty list marker or promote a nested item | Delete |
+| Remove a marker at the start of an item or promote a nested item | Delete |
 | Move through selection controls | Tab, Shift-Tab |
 | Dismiss selection | Escape |
 | Search keyboard shortcuts | ⌘/ |
