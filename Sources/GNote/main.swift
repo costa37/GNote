@@ -163,6 +163,8 @@ final class NoteWindow: NSWindow {
     }
 }
 
+private let listStyles = [("Bullets", "ul", "8"), ("Numbering", "ol", "7"), ("Checkbox", "checklist", "")]
+
 final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSToolbarDelegate, NSToolbarItemValidation {
     weak var note: Note?
     private var saveObservation: NSKeyValueObservation?
@@ -221,10 +223,28 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
         web.configuration.userContentController.add(self, name: "note")
         web.configuration.userContentController.add(self, name: "openLink")
         web.configuration.userContentController.add(self, name: "renameNote")
+        web.configuration.userContentController.add(self, name: "listStyle")
         web.uiDelegate = self
         web.navigationDelegate = self
         let url = Bundle.main.url(forResource: "editor", withExtension: "html")!
         web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+    }
+    private var caretStyle = "none"
+    @objc func validateMenuItem(_ entry: NSMenuItem) -> Bool {
+        if let command = entry.representedObject as? String, listStyles.contains(where: { $0.1 == command }) {
+            entry.state = command == caretStyle ? .on : .off
+        }
+        return true
+    }
+    @objc private func showLists(_ button: NSButton) {
+        let menu = NSMenu(title: "Lists")
+        for (title, command, _) in listStyles {
+            let entry = menu.addItem(withTitle: title, action: #selector(changeFormat(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = command
+            entry.state = command == caretStyle ? .on : .off
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.isFlipped ? button.bounds.maxY : button.bounds.minY), in: button)
     }
     private let actions = ["reveal", "lists", "save", "trash"].map(NSToolbarItem.Identifier.init(rawValue:))
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -238,17 +258,13 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
         let item: NSToolbarItem
         switch id.rawValue {
         case "lists":
-            let lists = NSMenuToolbarItem(itemIdentifier: id)
-            lists.menu = NSMenu()
-            for (title, command) in [("Bulleted List", "ul"), ("Numbered List", "ol"), ("Remove List", "none"), ("Checkbox", "checklist")] {
-                let entry = lists.menu.addItem(withTitle: title, action: #selector(changeFormat(_:)), keyEquivalent: "")
-                entry.target = self
-                entry.representedObject = command
-            }
-            lists.showsIndicator = true
-            lists.label = "Lists"
-            item = lists
-            item.image = NSImage(systemSymbolName: "list.bullet", accessibilityDescription: item.label)
+            item = NSToolbarItem(itemIdentifier: id)
+            item.label = "Lists"
+            let image = NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "Lists")!
+            let button = NSButton(image: image, target: self, action: #selector(showLists(_:)))
+            button.bezelStyle = .texturedRounded
+            button.setAccessibilityLabel("Lists")
+            item.view = button
         case "save":
             item = NSToolbarItem(itemIdentifier: id)
             item.label = "Save"
@@ -355,6 +371,7 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let value = message.body as? String else { return }
+        if message.name == "listStyle" { caretStyle = value; return }
         if message.name == "renameNote" {
             if note?.fileURL == nil { note?.save(nil) } else { note?.rename(nil) }
         } else if message.name == "note" {
@@ -367,6 +384,7 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
         web.configuration.userContentController.removeScriptMessageHandler(forName: "note")
         web.configuration.userContentController.removeScriptMessageHandler(forName: "openLink")
         web.configuration.userContentController.removeScriptMessageHandler(forName: "renameNote")
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "listStyle")
         super.close()
     }
     @objc func changeFormat(_ sender: NSMenuItem) {
@@ -524,11 +542,9 @@ final class App: NSObject, NSApplicationDelegate {
             item(format,title,"changeFormat:",key,nil,key.first!.isNumber ? [.command,.shift] : [.command]).representedObject = command
         }
         let lists = group("Lists")
-        for (title, command, key) in [("Toggle Bulleted List", "ul", "8"), ("Toggle Numbered List", "ol", "7"), ("Remove List", "none", "0")] {
-            item(lists, title, "changeFormat:", key, nil, [.command, .shift]).representedObject = command
+        for (title, command, key) in listStyles {
+            item(lists, title, "changeFormat:", key, nil, key.isEmpty ? [] : [.command, .shift]).representedObject = command
         }
-        lists.addItem(.separator())
-        item(lists, "Checkbox", "changeFormat:", "").representedObject = "checklist"
         let windows = group("Window");NSApp.windowsMenu=windows
         item(windows,"Minimize","performMiniaturize:","m")
         item(windows,"Next Window","cycleToNextWindow:","`")

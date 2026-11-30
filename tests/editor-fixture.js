@@ -195,5 +195,13 @@
   first.dispatchEvent(new PointerEvent('pointerdown',{pointerId:1,clientX:rect.left+2,clientY:rect.top+5,bubbles:true,cancelable:true}));
   editor.dispatchEvent(new PointerEvent('pointerup',{pointerId:1,clientY:last.getBoundingClientRect().bottom,bubbles:true}));
   check(editor.lastChild === first && rowMark(editor.firstChild).checked, 'Drag grip reorders rows with state');
+  loadNote('<p>Text</p>');selection().collapse(editor.firstChild.firstChild, 0);
+  for (const cmd of ['ul','ol','checklist','ul','checklist']) {
+    format(cmd);
+    check(styleAtCaret() === cmd, 'Switch style to ' + cmd + ' in ' + editor.innerHTML);
+    check(!(editor.querySelector('li') && editor.querySelector(checkSelector)), 'Avoid mixed markers');
+  }
+  format('checklist');
+  check(styleAtCaret() === 'none' && editor.textContent === 'Text', 'Toggle off without changing text');
   return 'PASS';
 })()

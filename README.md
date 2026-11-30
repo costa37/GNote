@@ -21,7 +21,7 @@ Settings also controls document font size across open and reopened notes. The ti
 | Undo, redo | ⌘Z, ⇧⌘Z |
 | Cut, copy, paste, select all | ⌘X, ⌘C, ⌘V, ⌘A |
 | Bold, italic, link | ⌘B, ⌘I, ⌘K |
-| Bullets, numbering, remove list | ⇧⌘8, ⇧⌘7, ⇧⌘0 |
+| Toggle bullets or numbering | ⇧⌘8, ⇧⌘7 |
 | Start a checkbox at the beginning of a line | + then Space |
 | Check or uncheck the current item | ⌥⌘Return |
 | Move a checklist item up or down within adjacent checklist rows (or drag the dotted handle) | ⌥⌘↑ or ⌥⌘↓ |

@@ -73,7 +73,18 @@ function outdentItem(item, caret) {
   }
   document.execCommand('outdent');
 }
+let reportedStyle;
+function styleAtCaret() {
+  if (rowMark(rowAtCaret())) return 'checklist';
+  const range = currentRange();
+  return range && listAt(range)?.localName || 'none';
+}
 function toolbar() {
+  const style = styleAtCaret();
+  if (currentRange() && style !== reportedStyle) {
+    reportedStyle = style;
+    window.webkit?.messageHandlers?.listStyle?.postMessage(style);
+  }
   if (linkBox.open) return;
   const navigating = bar.contains(document.activeElement);
   const range = navigating ? saved : currentRange();
@@ -84,7 +95,7 @@ function toolbar() {
   if (bar.hidden) return;
   bar.style.left = Math.max(4, Math.min(rect.left, innerWidth - bar.offsetWidth - 4)) + 'px';
   bar.style.top = (rect.top > bar.offsetHeight + 8 ? rect.top - bar.offsetHeight - 5 : Math.min(innerHeight - bar.offsetHeight - 4, rect.bottom + 5)) + 'px';
-  list.value = listAt(range)?.localName || 'none';
+  list.value = style;
   for (const name of ['bold','italic']) bar.querySelector('[data-cmd='+name+']').setAttribute('aria-pressed', document.queryCommandState(name));
 }
 // Index logical starts without measuring layout. Scrolling reuses this index.
@@ -235,7 +246,12 @@ function format(cmd) {
   const range=currentRange(); if (range) saved=range.cloneRange();
   restore();
   if (['checklist','check','checkUp','checkDown'].includes(cmd)) {
+    if (cmd === 'checklist' && !rowMark(rowAtCaret()) && currentRange() && listAt(currentRange())) {
+      const type = listAt(currentRange()).localName;
+      document.execCommand(type === 'ul' ? 'insertUnorderedList' : 'insertOrderedList');
+    }
     checklistCommand(cmd);
+    toolbar();
     return;
   }
   if (cmd === 'link') {
@@ -254,6 +270,7 @@ function format(cmd) {
   }
   if (['ul','ol','none'].includes(cmd)) {
     const type = cmd==='none' ? (currentRange() && listAt(currentRange())?.localName) : cmd;
+    if (rowMark(rowAtCaret())) checklistCommand('checklist');
     if(type) document.execCommand(type==='ul'?'insertUnorderedList':'insertOrderedList');
   } else document.execCommand(cmd);
   toolbar();
