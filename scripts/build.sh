@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache"
+export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$PWD/.build/module-cache}"
 CONFIGURATION="${CONFIGURATION:-release}"
 VERSION=$(python3 -c 'import json; print(json.load(open("version.json"))["version"])')
 BUILD_NUMBER=$(python3 -c 'import json; print(json.load(open("version.json"))["build"])')

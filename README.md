@@ -57,6 +57,22 @@ For a Developer ID release, omit `AD_HOC_RELEASE`, set `DEVELOPER_ID_APPLICATION
 
 For each release increase both values in version.json, then publish the ZIP, checksum and appcast.xml together on GitHub under the matching version tag.
 
-## Editor regression tests
+## Regression tests
 
-Run `bash scripts/test-editor.sh` in a logged-in macOS desktop session. The suite opens a temporary WebKit window, checks editing behavior, and measures the painted checkbox caret before and after typing. To run the suite automatically on staged editor, app, or test changes, enable the repository hook once per checkout with `git config --local core.hooksPath .githooks`.
+Run these commands in sequence on an Apple Silicon Mac with a logged-in desktop session.
+
+```sh
+bash scripts/test-editor.sh
+python3 scripts/test-app.py
+```
+
+| Area | What the tests observe |
+|---|---|
+| Rich-text editing | WebKit exercises clipboard HTML and plain text, links, lists and nesting, multi-line formatting, checklist sorting and dragging, undo/redo, and the line-number gutter. Six checks measure the painted caret. |
+| Documents | The app creates a note on its first edit, autosaves subsequent text to the same file, clears the edited status on explicit Save, opens and closes document tabs, and cancels a Move to Trash confirmation. |
+| Update and relaunch | The test edits the middle of three tabs, cancels and then accepts the native save sheet, replaces the disposable bundle with a higher build number, and checks the reopened files, order, selected tab and saved text. It also checks explicit-save quit and a file removed between launches. A separate 1.2.2-format session checks two window groups with different selected tabs. |
+| Native interface | The test inspects the linked macOS SDK, visible unified toolbar and icons, save subtitle, tab strip, Settings focus order, tab keyboard navigation, theme, font and checklist preference persistence, and shortcut guide. |
+
+The app test builds the current sources in a temporary directory and uses its own bundle identifier, preferences and notes folder. It exercises the local quit, replacement and relaunch steps. Sparkle feed delivery and macOS authorization prompts are separate release checks. The packaging script verifies the archive signature and checksum generation. Pixel-perfect appearance across macOS releases, native spelling suggestions, Finder reveal, and system file panels still need manual checks.
+
+The repository pre-commit hook runs both suites against the staged revision when relevant files change. Enable it once per checkout with `git config --local core.hooksPath .githooks`.

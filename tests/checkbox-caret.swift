@@ -27,14 +27,20 @@ struct Failure: Error, CustomStringConvertible { let description: String }
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, characters: character, charactersIgnoringModifiers: character,
                 isARepeat: false, keyCode: code)!
-            NSApp.sendEvent(event)
+            window.sendEvent(event)
         }
         try await Task.sleep(nanoseconds: 60_000_000)
     }
 
     func paintedCaret() async throws -> CGRect {
-        // Wait through a blink if the first snapshot catches the hidden phase.
-        for _ in 0..<15 {
+        // A backgrounded window never paints its insertion point. Regain window
+        // focus if macOS switched apps, leaving the DOM selection untouched.
+        let deadline = ProcessInfo.processInfo.systemUptime + 3
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            if !NSApp.isActive || !window.isKeyWindow {
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
             let image = try await web.takeSnapshot(configuration: nil)
             guard let data = image.tiffRepresentation, let pixels = NSBitmapImageRep(data: data) else {
                 throw Failure(description: "WebKit snapshot unavailable")
@@ -70,7 +76,13 @@ struct Failure: Error, CustomStringConvertible { let description: String }
             _ = try await web.evaluateJavaScript("format('checklist'); true")
             if method == "Return" { try await press(36, "\r") }
         }
-        guard let right = try await web.evaluateJavaScript("rowMark(rowAtCaret())?.getBoundingClientRect().right") as? CGFloat else {
+        var markerRight: CGFloat?
+        for _ in 0..<20 {
+            markerRight = try await web.evaluateJavaScript("rowMark(rowAtCaret())?.getBoundingClientRect().right") as? CGFloat
+            if markerRight != nil { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard let right = markerRight else {
             throw Failure(description: "\(method) did not create a checkbox")
         }
         try await Task.sleep(nanoseconds: 120_000_000)

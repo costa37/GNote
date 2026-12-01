@@ -1,8 +1,10 @@
 #!/bin/sh
 set -eu
 # Exercise the staged revision, even when the working tree has other edits.
-if git diff --cached --quiet -- Resources Sources tests scripts/test-editor.sh .githooks; then exit 0; fi
+if git diff --cached --quiet -- Resources Sources tests scripts Package.swift Package.resolved version.json .githooks; then exit 0; fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 git checkout-index --all --prefix="$stage/"
-CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache" bash "$stage/scripts/test-editor.sh"
+export CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache"
+bash "$stage/scripts/test-editor.sh"
+python3 "$stage/scripts/test-app.py"
