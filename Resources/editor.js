@@ -362,9 +362,114 @@ function checklistCommand(cmd) {
   }
   saved = currentRange()?.cloneRange();
 }
+// Collect editable lines as ranges so a selection can start or end mid-line.
+// A trailing BR is WebKit's placeholder for the caret, not another item.
+function selectedLines(selectionRange) {
+  const lines = [];
+  function visit(block) {
+    const line = document.createRange();
+    line.setStart(block, 0);
+    function finish() {
+      if (line.collapsed || selectionRange.compareBoundaryPoints(Range.END_TO_START, line) >= 0 ||
+          selectionRange.compareBoundaryPoints(Range.START_TO_END, line) <= 0) return;
+      // An endpoint at offset zero in the next row does not select its text.
+      const overlap = line.cloneRange();
+      if (line.compareBoundaryPoints(Range.START_TO_START, selectionRange) < 0)
+        overlap.setStart(selectionRange.startContainer, selectionRange.startOffset);
+      if (line.compareBoundaryPoints(Range.END_TO_END, selectionRange) > 0)
+        overlap.setEnd(selectionRange.endContainer, selectionRange.endOffset);
+      if (overlap.toString() || overlap.cloneContents().querySelector('br,input')) lines.push(line.cloneRange());
+    }
+    function scan(parent) {
+      for (const child of parent.childNodes) {
+        if (child.nodeType === Node.TEXT_NODE) {
+          for (let i = child.data.indexOf('\n'); i !== -1; i = child.data.indexOf('\n', i + 1)) {
+            line.setEnd(child, i);
+            if (!line.toString() && !line.cloneContents().querySelector('input')) line.setEnd(child, i + 1);
+            finish();
+            line.setStart(child, i + 1);
+          }
+        } else if (child.matches?.('p,div,ul,ol,li,br')) {
+          line.setEndBefore(child);
+          if (child.matches('br') && !line.toString() && !line.cloneContents().querySelector('input')) line.setEndAfter(child);
+          finish();
+          if (!child.matches('br') && selectionRange.intersectsNode(child)) visit(child);
+          line.setStartAfter(child);
+        } else scan(child);
+      }
+    }
+    scan(block);
+    line.setEnd(block, block.childNodes.length);
+    finish();
+  }
+  visit(editor);
+  return lines;
+}
+function formatSelectedLines(cmd) {
+  const range = currentRange();
+  if (!range || range.collapsed) return false;
+  if (cmd !== 'checklist' && !editor.querySelector(checkSelector)) return false;
+  let lines = selectedLines(range);
+  if (!lines.length) return false;
+  const marks = lines.map(line => !!line.cloneContents().querySelector(checkSelector));
+  if (cmd !== 'checklist' && !marks.some(Boolean)) return false;
+  const row = rowAtCaret();
+  if (lines.length === 1 && row?.contains(range.endContainer) &&
+      !row.querySelector('br') && !row.textContent.includes('\n')) return false;
+  if (cmd === 'checklist' && lines.some(line => listAt(line))) {
+    // Let WebKit split existing lists around the selected items.
+    const command = 'insertUnorderedList';
+    if (!document.queryCommandState(command)) document.execCommand(command);
+    document.execCommand(command);
+    lines = selectedLines(currentRange());
+    if (!lines.length) return true;
+  }
+  const add = cmd === 'checklist' && !marks.every(Boolean);
+  const output = document.createElement('div');
+  for (const line of lines) {
+    const row = document.createElement('p');
+    let content = line.cloneContents();
+    let ancestor = line.commonAncestorContainer;
+    if (ancestor.nodeType === Node.TEXT_NODE) ancestor = ancestor.parentElement;
+    while (ancestor.matches('strong,b,i,em,a,span')) {
+      const wrapper = ancestor.cloneNode(false);
+      wrapper.append(content);
+      content = wrapper;
+      ancestor = ancestor.parentElement;
+    }
+    row.append(content);
+    if (row.textContent === '\n') row.replaceChildren(document.createElement('br'));
+    const mark = row.querySelector(checkSelector);
+    if (add && !mark) row.prepend(checkbox(false));
+    if (!add) mark?.remove();
+    if (!row.textContent && !row.querySelector('br')) row.append(document.createElement('br'));
+    output.append(row);
+  }
+  const replacement = lines[0].cloneRange();
+  const last = lines[lines.length - 1];
+  replacement.setEnd(last.endContainer, last.endOffset);
+  selectForEdit(replacement);
+  // Restore the affected rows as the selection for subsequent style changes.
+  editMarker('insertHTML', output.innerHTML);
+  const end = currentRange();
+  if (end) {
+    const applied = end.cloneRange();
+    const finalRow = rowAtCaret();
+    let first = finalRow;
+    for (let i = 1; first && i < lines.length; i++) first = first.previousElementSibling;
+    if (first && finalRow) {
+      applied.setStart(first, 0);
+      applied.setEnd(finalRow, finalRow.childNodes.length);
+      selectForEdit(applied);
+    }
+  }
+  if (cmd === 'ul' || cmd === 'ol') document.execCommand(cmd === 'ul' ? 'insertUnorderedList' : 'insertOrderedList');
+  return true;
+}
 function format(cmd) {
   const range=currentRange(); if (range) saved=range.cloneRange();
   restore();
+  if (['checklist','ul','ol','none'].includes(cmd) && formatSelectedLines(cmd)) { toolbar(); return; }
   if (['checklist','check','checkUp','checkDown'].includes(cmd)) {
     if (cmd === 'checklist' && !rowMark(rowAtCaret()) && currentRange() && listAt(currentRange())) {
       const type = listAt(currentRange()).localName;

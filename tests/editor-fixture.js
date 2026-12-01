@@ -261,5 +261,42 @@
   check(order()==='CADB', 'Enabling sorting leaves manual order alone');
   caretAfterMark(rowMark(rows()[2])); format('check');
   check(order()==='DCAB' && rowAtCaret()===rows()[0], 'Next change of status moves the manually positioned row');
+  for (const cmd of ['checklist', 'ol', 'ul']) {
+    loadNote('<p>Before</p><p>First</p><p><br></p><p><strong>Last</strong></p><p>After</p>');
+    selection().setBaseAndExtent(editor.children[3].firstChild.firstChild, 2, editor.children[1].firstChild, 2);
+    format(cmd);
+    const items = cmd === 'checklist' ? [...editor.children].filter(rowMark) : [...editor.querySelectorAll(cmd + ' > li')];
+    check(items.map(row => row.textContent).join('|') === 'First||Last', cmd + ' formats each selected line: ' + editor.innerHTML);
+    check(items[2].querySelector('strong,b') && editor.firstChild.textContent === 'Before' && editor.lastChild.textContent === 'After', cmd + ' keeps formatting and neighboring lines');
+    if (cmd === 'checklist') {
+      document.execCommand('undo');
+      check(!editor.querySelector(checkSelector) && editor.children.length === 5, 'Undo the entire checklist selection');
+      document.execCommand('redo');
+      selectContents(editor);
+      format('ol');
+      check(editor.querySelectorAll('ol > li').length === 5 && !editor.querySelector(checkSelector), 'Number every selected line including former checkboxes: ' + editor.innerHTML);
+    }
+  }
+  for (const html of ['A<br>B<br>C', '<p>A<br>B<br>C</p>', '<ol><li>A</li><li>B</li><li>C</li></ol>', '<p><input type="checkbox" checked>A</p><p>B</p><p>C</p>']) {
+    loadNote(html);
+    selectContents(editor);
+    format('checklist');
+    check([...editor.children].filter(rowMark).map(row => row.textContent).join('|') === 'A|B|C', 'Checklist conversion: ' + editor.innerHTML);
+    check(!!editor.querySelector('input:checked') === html.includes('checked'), 'Preserve existing check state');
+    format('checklist');
+    check(!editor.querySelector(checkSelector) && editor.textContent === 'ABC', 'Remove selected checkboxes: ' + editor.innerHTML);
+  }
+  loadNote('<p>One</p><p>Two</p><p><em>Three</em></p>');
+  selection().setBaseAndExtent(editor.firstChild.firstChild, 1, editor.lastChild.firstChild.firstChild, 0);
+  format('checklist');
+  check(editor.querySelectorAll(checkSelector).length === 2 && !rowMark(editor.lastChild), 'Exclude the row where selection ends at offset zero');
+  loadNote('<p><strong>One<br>Two<br>Three</strong></p>');
+  selectContents(editor);
+  format('checklist');
+  check([...editor.children].every(row => rowMark(row) && row.querySelector('b,strong')?.textContent === row.textContent) && editor.children.length === 3, 'Keep rich text across soft breaks: ' + editor.innerHTML);
+  loadNote('<p>A\n\nB</p>');
+  selectContents(editor);
+  format('checklist');
+  check([...editor.children].filter(rowMark).map(row => row.textContent).join('|') === 'A||B', 'Preserve blank lines in plain text');
   return 'PASS';
 })()
