@@ -149,6 +149,27 @@
     check(data.getData('text/plain') === 'Two issues:\n' + marker[0] + 'First\n' + marker[1] + 'Second', 'Tight paragraph/list plain clipboard');
     check(!data.getData('text/html').includes('<p></p>'), 'Tight rich clipboard');
   }
+  // WebKit keeps a caret BR after the text in list items made from selected lines.
+  for (const tag of ['ul', 'ol']) {
+    const source = 'Intro:<p><' + tag + '><li>First<br></li><li><strong>Second</strong><br></li><li>Third<br></li></' + tag + '></p>';
+    loadNote(source);
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    const data = copyRange(range);
+    const expected = ['First', 'Second', 'Third'].map((text, index) => (tag === 'ul' ? '- ' : (index + 1) + '. ') + text);
+    check(data.getData('text/plain') === ['Intro:', ...expected].join('\n'), 'One line per copied list item: ' + JSON.stringify(data.getData('text/plain')));
+    const rich = document.createElement('div');
+    rich.innerHTML = data.getData('text/html');
+    check(rich.querySelectorAll(tag + ' > li').length === 3 && !rich.querySelector('li br') &&
+          rich.querySelector('strong')?.textContent === 'Second', 'Rich paste keeps three tight, formatted list items');
+    check(editor.querySelectorAll('li > br').length === 3, 'Copy leaves editor caret placeholders intact');
+  }
+  loadNote('<ul><li>A<br>B<br><br></li><li><br></li><li>C<br>D</li></ul>');
+  const breaks = document.createRange();
+  breaks.selectNodeContents(editor);
+  check(copyRange(breaks).getData('text/plain') === '- A\n  B\n  \n- \n- C\n  D', 'Keep deliberate breaks and empty list items');
+  breaks.setEnd(editor.querySelector('li:last-child'), 2);
+  check(copyRange(breaks).getData('text/plain').endsWith('- C\n  '), 'Keep a selected soft break before unselected text');
   check(clean('<p>Intro</p><p><br></p><ul><li>A</li></ul>').includes('<p><br></p>'), 'Intentional blank line survives');
   autoSortCheckboxes = false;
   loadNote('<p>First</p><p><strong>Second</strong></p>');

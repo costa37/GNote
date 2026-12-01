@@ -755,7 +755,16 @@ function clipboardHTML(range) {
   }
   // Block-based editors expect each list item's text in a paragraph,
   // followed by any nested lists.
-  for (const item of fragment.querySelectorAll('li')) {
+  const items = fragment.querySelectorAll('li');
+  const endNode = range.endContainer;
+  const endItem = (endNode.nodeType === Node.ELEMENT_NODE ? endNode : endNode.parentElement)?.closest('li');
+  const endsInsideItem = endItem && range.comparePoint(endItem, endItem.childNodes.length) > 0;
+  for (const item of items) {
+    // WebKit uses a terminal BR as a caret placeholder. The list item already
+    // supplies a line boundary. A partial selection can end at a real soft break.
+    if (item.lastChild?.nodeName === 'BR' && !(item === items[items.length - 1] && endsInsideItem)) {
+      item.lastChild.remove();
+    }
     let paragraph;
     for (const child of [...item.childNodes]) {
       if (child.nodeType === 1 && child.matches('p,ul,ol')) { paragraph = null; continue; }
