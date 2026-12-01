@@ -9,11 +9,22 @@ APP="$PWD/dist/GNote.app"
 SPARKLE="$PWD/.build/artifacts/sparkle/Sparkle"
 if [[ -n "${SPARKLE_SDK:-}" ]]; then
     SPARKLE="$SPARKLE_SDK"
-    mkdir -p ".build/$CONFIGURATION"
-    swiftc Sources/GNote/*.swift -target arm64-apple-macos13.0 -O -F "$SPARKLE/Sparkle.xcframework/macos-arm64_x86_64" -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o ".build/$CONFIGURATION/GNote"
 else
-    swift build -c "$CONFIGURATION" --arch arm64 --disable-sandbox
+    swift package resolve
 fi
+# AppKit chooses its native appearance from the linked SDK version.
+# Keep the minimum supported OS separate from the SDK used for linking.
+MACOS_SDK=$(xcrun --sdk macosx --show-sdk-path)
+BINARY_DIR="$PWD/.build/gnote-$CONFIGURATION"
+mkdir -p "$BINARY_DIR"
+case "$CONFIGURATION" in
+    release) flags=(-O) ;;
+    debug) flags=(-Onone -g) ;;
+    *) echo "Unknown configuration: $CONFIGURATION" >&2; exit 1 ;;
+esac
+swiftc Sources/GNote/*.swift -target arm64-apple-macos13.0 -sdk "$MACOS_SDK" "${flags[@]}" \
+    -F "$SPARKLE/Sparkle.xcframework/macos-arm64_x86_64" \
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "$BINARY_DIR/GNote"
 if [[ "${PREVIEW:-0}" == 1 ]]; then
     PUBLIC_KEY=""
 else
@@ -26,7 +37,7 @@ mkdir -p "$APP/Contents/Frameworks"
 ditto "$SPARKLE/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 cp "$SPARKLE/LICENSE" "$APP/Contents/Resources/Sparkle-LICENSE.txt"
 cp Resources/* "$APP/Contents/Resources/"
-cp ".build/$CONFIGURATION/GNote" "$APP/Contents/MacOS/GNote"
+cp "$BINARY_DIR/GNote" "$APP/Contents/MacOS/GNote"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

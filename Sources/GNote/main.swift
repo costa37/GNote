@@ -77,6 +77,11 @@ final class Note: NSDocument {
     private var failedFolder: URL?
     private var saveRetry: Timer?
     override func close() {
+        // A quit Apple event with an explicit save option closes each document
+        // directly, before AppKit calls terminate(_:) and without a save review.
+        if NSAppleEventManager.shared().currentAppleEvent?.eventID == kAEQuitApplication {
+            (NSApp as? NoteApplication)?.captureSessionBeforeClosing()
+        }
         saveRetry?.invalidate()
         super.close()
     }
@@ -433,8 +438,8 @@ private final class FolderPathLabel: NSTextField {
     override var acceptsFirstResponder: Bool { true }
 }
 
-private struct DocumentSession: Codable {
-    struct Group: Codable {
+private struct DocumentSession: Codable, Equatable {
+    struct Group: Codable, Equatable {
         var paths: [String?]
         var selected: Int
     }
@@ -446,7 +451,7 @@ private struct DocumentSession: Codable {
         return try? JSONDecoder().decode(Self.self, from: data)
     }
 
-    static func save() {
+    static func capture() -> Self {
         var groups: [Group] = []
         var seen = Set<NSWindow>()
         // orderedWindows puts the frontmost group first. Include hidden and minimized tabs too.
@@ -461,8 +466,12 @@ private struct DocumentSession: Codable {
             groups.append(Group(paths: tabs.map { ($0.windowController?.document as? Note)?.fileURL?.path },
                                 selected: tabs.firstIndex(of: selected) ?? 0))
         }
-        if let data = try? JSONEncoder().encode(Self(groups: groups)) {
-            UserDefaults.standard.set(data, forKey: key)
+        return Self(groups: groups)
+    }
+
+    func save() {
+        if let data = try? JSONEncoder().encode(self) {
+            UserDefaults.standard.set(data, forKey: Self.key)
         }
     }
 
@@ -512,10 +521,54 @@ private struct DocumentSession: Codable {
     }
 }
 
+private final class SessionDocumentController: NSDocumentController {
+    // AppKit's external quit path reviews and closes edited documents before
+    // it calls NSApplication.terminate(_:). Capture the tabs at review entry.
+    private(set) var sessionBeforeReview: DocumentSession?
+
+    override func reviewUnsavedDocuments(withAlertTitle title: String?, cancellable: Bool,
+                                         delegate: Any?, didReviewAllSelector selector: Selector?,
+                                         contextInfo: UnsafeMutableRawPointer?) {
+        sessionBeforeReview = DocumentSession.capture()
+        let completion = ReviewCompletion(delegate: delegate as? NSObject, selector: selector, context: contextInfo)
+        super.reviewUnsavedDocuments(withAlertTitle: title, cancellable: cancellable,
+                                     delegate: self, didReviewAllSelector: #selector(reviewFinished),
+                                     contextInfo: Unmanaged.passRetained(completion).toOpaque())
+    }
+
+    private final class ReviewCompletion {
+        let delegate: NSObject?
+        let selector: Selector?
+        let context: UnsafeMutableRawPointer?
+        init(delegate: NSObject?, selector: Selector?, context: UnsafeMutableRawPointer?) {
+            self.delegate = delegate
+            self.selector = selector
+            self.context = context
+        }
+    }
+
+    @objc private func reviewFinished(_ controller: NSDocumentController, didReviewAll approved: Bool,
+                                      context: UnsafeMutableRawPointer) {
+        let completion = Unmanaged<ReviewCompletion>.fromOpaque(context).takeRetainedValue()
+        if !approved {
+            sessionBeforeReview = nil
+            (NSApp as? NoteApplication)?.sessionAtQuit = nil
+        }
+        guard let delegate = completion.delegate, let selector = completion.selector else { return }
+        // NSDocumentController specifies this Objective-C callback signature.
+        typealias Callback = @convention(c) (AnyObject, Selector, NSDocumentController, ObjCBool, UnsafeMutableRawPointer?) -> Void
+        let callback = unsafeBitCast(delegate.method(for: selector), to: Callback.self)
+        callback(delegate, selector, controller, ObjCBool(approved), completion.context)
+    }
+}
+
 private final class NoteApplication: NSApplication {
+    fileprivate var sessionAtQuit: DocumentSession?
+    fileprivate func captureSessionBeforeClosing() {
+        if sessionAtQuit == nil { sessionAtQuit = documentController.sessionBeforeReview ?? DocumentSession.capture() }
+    }
     override func terminate(_ sender: Any?) {
-        // AppKit may close documents before applicationWillTerminate is delivered.
-        DocumentSession.save()
+        captureSessionBeforeClosing()
         super.terminate(sender)
     }
 }
@@ -686,6 +739,19 @@ final class App: NSObject, NSApplicationDelegate {
         // showWritingWindow creates the fallback document after session restoration.
         false
     }
+    private var trackingSession = false
+    private var lastSession: DocumentSession?
+    func applicationDidUpdate(_ notification: Notification) {
+        guard trackingSession, documentController.sessionBeforeReview == nil else { return }
+        let open = DocumentSession.capture()
+        guard open != lastSession else { return }
+        lastSession = open
+        open.save()
+    }
+    func applicationWillTerminate(_ notification: Notification) {
+        // Preserve the pre-quit tab order even if window updates ran during teardown.
+        (documentController.sessionBeforeReview ?? (NSApp as? NoteApplication)?.sessionAtQuit)?.save()
+    }
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let url = Bundle.main.url(forResource: "GNote", withExtension: "icns"),
            let image = NSImage(contentsOf: url) {
@@ -693,6 +759,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
         DocumentSession.saved?.restore()
         if NSDocumentController.shared.documents.isEmpty { showWritingWindow() }
+        trackingSession = true
         updater?.startUpdater()
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -724,6 +791,7 @@ final class App: NSObject, NSApplicationDelegate {
     }
 }
 let app = NoteApplication.shared
+private let documentController = SessionDocumentController()
 let delegate = App()
 app.setActivationPolicy(.regular)
 app.delegate = delegate
