@@ -8,7 +8,7 @@ When you quit GNote, it remembers your open notes, their tab order, and the sele
 
 Settings also controls document font size across open and reopened notes. The title bar shows the last saved time and provides Show in Finder, Lists, Save, and Move to Trash.
 
-Checkbox auto-sorting is enabled by default. Checking an item sends it to the end of its contiguous checklist and leaves the caret on the row that took its place. Unchecking sends the item to the top with the caret. Change this preference in Lists → Auto-sort Checkboxes. It applies to future toggles across all notes. Manual moves keep their order across saves and reopening. Changing the setting does not rearrange existing rows.
+Checkbox auto-sorting is enabled by default. Tab nests a checkbox under its preceding sibling, and Shift+Tab moves it out one level. Checking an item moves it below its siblings. Unchecking moves it above them. Any children move with their parent and keep their checked states. Change this preference in Lists → Auto-sort Checkboxes. It applies to future toggles across all notes. Manual moves keep their order across saves and reopening. Changing the setting does not rearrange existing rows.
 
 ## Keyboard
 

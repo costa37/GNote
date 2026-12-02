@@ -10,7 +10,7 @@
 #editor ol ol ol { list-style-type: lower-roman; }
 
 #editor li::marker {font-size:1em}
-#editor :is(p,li,div):has(> input[type=checkbox]) {position:relative;padding-inline-start:2.44em;min-height:1.55em}
+#editor :is(p,li,div):has(> input[type=checkbox]) {position:relative;margin-inline-start:var(--check-indent,0em);padding-inline-start:2.44em;min-height:1.55em}
 #editor :is(p,li,div):has(> input[type=checkbox])::before {
   content:"";position:absolute;left:0;top:.29em;width:.85em;height:1em;cursor:grab;
   font-size:var(--document-font-size,1rem);color:var(--muted);

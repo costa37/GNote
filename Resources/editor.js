@@ -2,13 +2,13 @@
 const editor = document.querySelector('#editor'), bar = document.querySelector('#bar');
 const list = bar.querySelector('select'), linkBox = document.querySelector('#linkBox');
 const address = document.querySelector('#address'), selection = () => window.getSelection();
-let saved, frame, loaded = false, splittingEmptyItem = false;
+let saved, frame, loaded = false, batchingInput = false;
 function safeURL(value) {
   try { const url = new URL(value); return ['https:', 'http:', 'mailto:', 'tel:'].includes(url.protocol) ? url.href : ''; }
   catch { return ''; }
 }
 // Convert browser and native clipboard variants to a small semantic HTML vocabulary.
-function clean(source) {
+function clean(source, pasteDepth) {
   const template = document.createElement('template');
   // Older notes can contain a standalone list wrapped in a paragraph.
   // HTML parsers insert empty paragraphs on either side of that invalid wrapper.
@@ -35,6 +35,7 @@ function clean(source) {
       if (enabled && style !== tag) {const wrapper = document.createElement(style); wrapper.append(content); content = wrapper;}
     }
     result.append(content);
+    if (result.nodeType === Node.ELEMENT_NODE && rowMark(result)) setCheckDepth(result, checkDepth(node));
     return result;
   }
   const out = document.createElement('div');
@@ -44,6 +45,22 @@ function clean(source) {
   for (const nested of out.querySelectorAll('ol > ol, ol > ul, ul > ol, ul > ul')) {
     const parent = nested.previousElementSibling;
     if (parent?.matches('li')) parent.append(nested);
+  }
+  if (pasteDepth !== undefined) {
+    // Each contiguous run starts a new tree. Only the leading run can
+    // continue the checklist at the insertion point.
+    for (const mark of out.querySelectorAll(checkSelector)) {
+      const first = mark.parentElement;
+      if (adjacentCheck(first, 'previousSibling')) continue;
+      const base = first === out.firstElementChild ? pasteDepth : 0;
+      const ancestors = [];
+      for (let row = first; row; row = adjacentCheck(row, 'nextSibling')) {
+        const original = checkDepth(row);
+        while (ancestors.length && ancestors.at(-1) >= original) ancestors.pop();
+        setCheckDepth(row, base + ancestors.length);
+        ancestors.push(original);
+      }
+    }
   }
   return out.innerHTML;
 }
@@ -162,7 +179,7 @@ function gutter() {
   document.querySelector('#numbers').replaceChildren(fragment);
 }
 function layout(){ cancelAnimationFrame(frame); frame=requestAnimationFrame(()=>{gutter();toolbar();}); }
-function changed(){lineStarts = null;if(loaded && !splittingEmptyItem) window.webkit?.messageHandlers.note.postMessage(editor.querySelector('li + ul, li + ol') ? clean(editor.innerHTML) : editor.innerHTML);layout();}
+function changed(){lineStarts = null;if(loaded) window.webkit?.messageHandlers.note.postMessage(editor.querySelector('li + ul, li + ol') ? clean(editor.innerHTML) : editor.innerHTML);layout();}
 function loadNote(html) {
   lineStarts = null;
   editor.innerHTML = clean(html);
@@ -277,47 +294,119 @@ function checklistGroup(row) {
   return group;
 }
 
-// WebKit restores the original input element on Undo and reuses its
-// replacement on Redo. Restore the corresponding row position in that edit.
+function adjacentCheck(row, direction) {
+  let next = row[direction];
+  while (next?.nodeType === Node.TEXT_NODE && !next.length) next = next[direction];
+  return next?.nodeType === Node.ELEMENT_NODE && rowMark(next) ? next : null;
+}
+function checkBranch(row) {
+  const items = [row], depth = checkDepth(row);
+  let next = adjacentCheck(row, 'nextSibling');
+  while (next && checkDepth(next) > depth) {
+    items.push(next);
+    next = adjacentCheck(next, 'nextSibling');
+  }
+  return items;
+}
+function checkDepth(row) {
+  const depth = Number(row.dataset.checkDepth);
+  return Number.isSafeInteger(depth) && depth > 0 ? depth : 0;
+}
+function setCheckDepth(row, depth) {
+  if (depth) {
+    row.dataset.checkDepth = depth;
+    row.style.setProperty('--check-indent', depth * 1.7 + 'em');
+  } else {
+    delete row.dataset.checkDepth;
+    row.style.removeProperty('--check-indent');
+  }
+}
+// Within a contiguous checklist, a shallower row ends the current sibling list.
+function checkBranches(row) {
+  const group = checklistGroup(row), index = group.indexOf(row), depth = checkDepth(row);
+  let first = index, end = index + 1;
+  while (first && checkDepth(group[first - 1]) >= depth) first--;
+  while (end < group.length && checkDepth(group[end]) >= depth) end++;
+  const branches = [];
+  for (const item of group.slice(first, end)) {
+    if (checkDepth(item) === depth) branches.push([]);
+    branches.at(-1)?.push(item);
+  }
+  return branches;
+}
+function placeBranch(branch, neighbor, after) {
+  if (!neighbor.parentNode || neighbor.parentNode !== branch[0].parentNode) return;
+  if (after) neighbor.after(...branch);
+  else neighbor.before(...branch);
+}
+
+// WebKit restores the original marker on Undo and reuses its replacement on Redo.
 const sortHistory = new WeakMap();
 const markerChanges = new MutationObserver(() => {});
-function rememberMove(mark, operation, neighbor, after) {
-  const positions = sortHistory.get(mark) || {};
-  positions[operation] = {neighbor, after};
-  sortHistory.set(mark, positions);
+function rememberEdit(mark, operation, counterpart, apply) {
+  const edits = sortHistory.get(mark) || {};
+  edits[operation] = {counterpart, apply};
+  sortHistory.set(mark, edits);
+  markerChanges.observe(editor, {subtree:true, childList:true});
 }
 function restoreSortedPosition(event) {
   const changes = markerChanges.takeRecords();
   if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return;
+  const removed = new Set(changes.flatMap(change => [...change.removedNodes]));
   for (const change of changes) for (const node of change.addedNodes) {
-    const position = sortHistory.get(node)?.[event.inputType];
-    const row = node.parentElement;
-    if (!position || !row || rowMark(row) !== node || !editor.contains(row)) continue;
-    const {neighbor, after} = position;
-    if (neighbor.parentNode !== row.parentNode) continue;
-    if (after) neighbor.after(row); else neighbor.before(row);
-    caretAfterMark(node, true);
+    const edit = sortHistory.get(node)?.[event.inputType];
+    if (edit && removed.delete(edit.counterpart)) {
+      edit.apply();
+      if (editor.contains(node)) caretAfterMark(node, true);
+    }
   }
+}
+function replaceMark(mark, checked) {
+  const row = mark.parentElement, range = document.createRange();
+  range.selectNode(mark);
+  selectForEdit(range);
+  editMarker('insertHTML', checkbox(checked).outerHTML);
+  return rowMark(row);
+}
+function changeCheckIndent(row, outdent) {
+  const branches = checkBranches(row), index = branches.findIndex(items => items[0] === row);
+  const depth = checkDepth(row), branch = branches[index];
+  if (outdent ? !depth : index < 1) return;
+  const mark = rowMark(row), caret = currentRange();
+  const caretNode = caret.startContainer, offset = caret.startOffset;
+  const depths = branch.map(checkDepth);
+  const replacement = replaceMark(mark, mark.defaultChecked);
+  if (!replacement || replacement === mark) return;
+  // Outdent past the remaining children so they keep their original parent.
+  const next = branches[index + 1]?.[0], last = branches.at(-1).at(-1);
+  function apply(forward) {
+    if (outdent && next) placeBranch(branch, forward ? last : next, forward);
+    const delta = outdent ? -1 : 1;
+    branch.forEach((item, i) => setCheckDepth(item, forward ? depths[i] + delta : depths[i]));
+  }
+  rememberEdit(mark, 'historyUndo', replacement, () => apply(false));
+  rememberEdit(replacement, 'historyRedo', mark, () => apply(true));
+  apply(true);
+  if (caretNode.nodeType === Node.TEXT_NODE && row.contains(caretNode)) selection().collapse(caretNode, offset);
+  else caretAfterMark(replacement, true);
+  changed();
 }
 function toggleMark(mark) {
   const row = mark.parentElement;
   const checked = !mark.defaultChecked;
-  const group = autoSortCheckboxes ? checklistGroup(row) : [row];
-  const index = group.indexOf(row);
-  const destination = checked ? group[group.length - 1] : group[0];
+  const branches = autoSortCheckboxes ? checkBranches(row) : [[row]];
+  const index = branches.findIndex(items => items[0] === row);
+  const branch = branches[index];
+  const destination = checked ? branches.at(-1).at(-1) : branches[0][0];
   const original = currentRange()?.cloneRange();
   const keep = original && row.contains(original.startContainer) && original.startContainer.nodeType === Node.TEXT_NODE;
-  const range = document.createRange();
-  range.selectNode(mark);
-  selectForEdit(range);
-  editMarker('insertHTML', checkbox(checked).outerHTML);
-  const replacement = rowMark(row);
-  if (destination !== row && replacement?.defaultChecked === checked) {
-    const successor = group[index + 1];
-    rememberMove(mark, 'historyUndo', successor || group[index - 1], !successor);
-    rememberMove(replacement, 'historyRedo', destination, checked);
-    markerChanges.observe(editor, {subtree:true, childList:true});
-    if (checked) destination.after(row); else destination.before(row);
+  const replacement = replaceMark(mark, checked);
+  if (!branch.includes(destination) && replacement?.defaultChecked === checked) {
+    const successor = branches[index + 1]?.[0];
+    const neighbor = successor || branches[index - 1].at(-1);
+    rememberEdit(mark, 'historyUndo', replacement, () => placeBranch(branch, neighbor, !successor));
+    rememberEdit(replacement, 'historyRedo', mark, () => placeBranch(branch, destination, checked));
+    placeBranch(branch, destination, checked);
     const focusRow = checked ? successor : row;
     caretAfterMark(rowMark(focusRow), true);
     focusRow.scrollIntoView({block:'nearest'});
@@ -326,6 +415,36 @@ function toggleMark(mark) {
   }
   if (keep && original.startContainer.isConnected) selectForEdit(original);
   else caretAfterMark(rowMark(row), true);
+}
+// A plain paragraph terminates a checklist. Keep the other tasks together
+// when a nested marker is removed, and promote its children one level.
+function removeNestedMark(row) {
+  const branch = checkBranch(row), depth = checkDepth(row);
+  if (!depth && branch.length === 1) return false;
+  const rows = depth ? checklistGroup(row) : branch;
+  const ordered = depth ? [...rows.filter(item => item !== row), row] : rows;
+  const children = new Set(branch.slice(1));
+  const html = ordered.map(item => {
+    const copy = item.cloneNode(true);
+    if (item === row) {
+      rowMark(copy).remove();
+      setCheckDepth(copy, 0);
+      if (!copy.firstChild) copy.append(document.createElement('br'));
+    } else if (children.has(item)) {
+      setCheckDepth(copy, checkDepth(item) - 1);
+    }
+    return copy.outerHTML;
+  }).join('');
+  const range = document.createRange();
+  range.setStart(rows[0], 0);
+  range.setEnd(rows.at(-1), rows.at(-1).childNodes.length);
+  selectForEdit(range);
+  editMarker('insertHTML', html);
+  const last = rowAtCaret();
+  let target = last;
+  if (!depth) for (let i = 1; target && i < ordered.length; i++) target = target.previousElementSibling;
+  if (target) selection().collapse(target, 0);
+  return true;
 }
 function checklistCommand(cmd) {
   let row = rowAtCaret();
@@ -337,7 +456,7 @@ function checklistCommand(cmd) {
   const mark = rowMark(row);
   if (cmd === 'checklist') {
     if (!mark) insertMark(row);
-    else {
+    else if (!removeNestedMark(row)) {
       const range = document.createRange();
       range.selectNode(mark);
       selectForEdit(range);
@@ -351,11 +470,13 @@ function checklistCommand(cmd) {
     toggleMark(mark);
   } else if (mark) {
     const up = cmd === 'checkUp';
-    const other = up ? row.previousElementSibling : row.nextElementSibling;
-    if (!rowMark(other)) return;
+    const branch = checkBranch(row), depth = checkDepth(row);
+    let other = up ? adjacentCheck(row, 'previousSibling') : adjacentCheck(branch.at(-1), 'nextSibling');
+    while (up && other && checkDepth(other) > depth) other = adjacentCheck(other, 'previousSibling');
+    if (!other || checkDepth(other) !== depth) return;
     const caret = currentRange();
     const node = caret.startContainer, offset = caret.startOffset;
-    if (up) other.before(row); else other.after(row);
+    placeBranch(branch, up ? other : checkBranch(other).at(-1), !up);
     selection().collapse(node, offset);
     row.scrollIntoView({block:'nearest'});
     changed();
@@ -440,6 +561,7 @@ function formatSelectedLines(cmd) {
     row.append(content);
     if (row.textContent === '\n') row.replaceChildren(document.createElement('br'));
     const mark = row.querySelector(checkSelector);
+    if (add && mark) setCheckDepth(row, checkDepth(ancestor));
     if (add && !mark) row.prepend(checkbox(false));
     if (!add) mark?.remove();
     if (!row.textContent && !row.querySelector('br')) row.append(document.createElement('br'));
@@ -565,8 +687,9 @@ editor.addEventListener('pointerdown', event => {
   if (event.clientX < bounds.left || event.clientX >= box.left ||
       event.clientY > box.bottom + 4) return;
   event.preventDefault();
-  const group = checklistGroup(row);
-  drag = {row, group, pointer:event.pointerId};
+  const branches = checkBranches(row);
+  const group = branches.map(items => items[0]);
+  drag = {row, group, branches, pointer:event.pointerId};
   editor.setPointerCapture(event.pointerId);
 });
 const dropLine = document.createElement('div');
@@ -581,15 +704,16 @@ function targetAt(y) {
 editor.addEventListener('pointermove', event => {
   if (drag?.pointer !== event.pointerId) return;
   const next = targetAt(event.clientY);
-  const rect = (next || drag.group[drag.group.length-1]).getBoundingClientRect();
+  const rect = (next || drag.branches.at(-1).at(-1)).getBoundingClientRect();
   Object.assign(dropLine.style, {display:'block', left:rect.left+'px', width:rect.width+'px',
     top:(next ? rect.top : rect.bottom)+'px'});
 });
 editor.addEventListener('pointerup', event => {
   if (drag?.pointer !== event.pointerId) return;
-  const next = targetAt(event.clientY), {row, group} = drag;
-  if (next !== row && next !== row.nextElementSibling && (next || row !== group[group.length-1])) {
-    if (next) next.before(row); else group[group.length-1].after(row);
+  const next = targetAt(event.clientY), {row, group, branches} = drag;
+  const index = group.indexOf(row);
+  if (next !== row && next !== group[index + 1] && (next || row !== group[group.length-1])) {
+    placeBranch(branches[index], next || branches.at(-1).at(-1), !next);
     changed();
   }
   editor.focus();
@@ -647,9 +771,17 @@ document.addEventListener('keydown',e=>{
       e.preventDefault();
       if (range.comparePoint(row, Array.prototype.indexOf.call(row.childNodes, mark) + 1) > 0)
         selection().collapse(row, Array.prototype.indexOf.call(row.childNodes, mark) + 1);
-      document.execCommand('insertParagraph');
-      const next = rowAtCaret();
-      if (next && !rowMark(next)) insertMark(next);
+      const depth = checkDepth(row);
+      const hasChildren = rowMark(row.nextElementSibling) && checkDepth(row.nextElementSibling) > depth;
+      batchingInput = true;
+      try {
+        document.execCommand('insertParagraph');
+        const next = rowAtCaret();
+        if (next && next !== row) {
+          setCheckDepth(next, depth + (hasChildren ? 1 : 0));
+          if (!rowMark(next)) insertMark(next);
+        }
+      } finally { batchingInput = false; changed(); }
       return;
     }
   }
@@ -666,6 +798,12 @@ document.addEventListener('keydown',e=>{
         return;
       }
     }
+    const checkRow = rowAtCaret();
+    if (e.key === 'Tab' && rowMark(checkRow)) {
+      e.preventDefault();
+      changeCheckIndent(checkRow, e.shiftKey);
+      return;
+    }
     const node = range.startContainer;
     const item = (node.nodeType === 1 ? node : node.parentElement)?.closest('li');
     if (item && editor.contains(item)) {
@@ -680,12 +818,12 @@ document.addEventListener('keydown',e=>{
         e.preventDefault();
         // An empty item normally ends the list in WebKit. Give the native split
         // a temporary text node so it retains the list and its editing history.
-        splittingEmptyItem = true;
+        batchingInput = true;
         const marker = document.createTextNode('\u200b');
         item.prepend(marker);
         selection().collapse(marker, 1);
         try { document.execCommand('insertParagraph'); }
-        finally { marker.remove(); splittingEmptyItem = false; }
+        finally { marker.remove(); batchingInput = false; }
         if (!item.firstChild) item.append(document.createElement('br'));
         changed();
         return;
@@ -785,7 +923,7 @@ function clipboardText(html, fallback) {
   root.innerHTML = html;
   const checks = root.querySelectorAll(checkSelector);
   if (!root.querySelector('ol,ul') && !checks.length) return fallback;
-  for (const mark of checks) mark.replaceWith(mark.defaultChecked ? '[x] ' : '[ ] ');
+  for (const mark of checks) mark.replaceWith('  '.repeat(Math.min(checkDepth(mark.parentElement), 256)) + (mark.defaultChecked ? '[x] ' : '[ ] '));
   const lines = [];
   function blocks(container, indent) {
     let inline = '';
@@ -827,11 +965,14 @@ for(const event of ['copy','cut'])editor.addEventListener(event,e=>{
 });
 editor.addEventListener('paste',e=>{
   e.preventDefault();const html=e.clipboardData.getData('text/html');
-  if(html) document.execCommand('insertHTML',false,clean(html));
+  if(html) {
+    const row = rowAtCaret();
+    document.execCommand('insertHTML', false, clean(html, rowMark(row) ? checkDepth(row) : 0));
+  }
   else document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));
 });
 editor.addEventListener('drop',e=>e.preventDefault());
-editor.oninput = event => { restoreSortedPosition(event); changed(); };
+editor.oninput = event => { restoreSortedPosition(event); if (!batchingInput) changed(); };
 document.addEventListener('selectionchange', () => { normalizeCheckboxCaret(); toolbar(); });
 window.addEventListener('resize',layout);window.addEventListener('scroll',layout);
 document.execCommand('defaultParagraphSeparator',false,'p');
