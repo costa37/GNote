@@ -62,12 +62,28 @@ private struct AppRegression {
         }
         return ["tabs": names(window), "selected": [active.lastPathComponent]]
     }
+    func command(_ key: String, code: UInt16, shift: Bool = false, in window: NSWindow) throws {
+        let characters = key
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: shift ? [.command, .shift] : .command,
+                                           timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                           characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+        else { throw Failure(description: "Could not construct shortcut") }
+        // The disposable test app may be in the background. Route the menu
+        // to the same responder that the active document window would use.
+        let item = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.items.first {
+            $0.keyEquivalent == key && $0.keyEquivalentModifierMask.contains(.shift) == shift
+        }
+        let original = item?.target
+        item?.target = window.windowController
+        defer { item?.target = original }
+        try require(NSApp.mainMenu?.performKeyEquivalent(with: event) == true, "Ignored shortcut shift=\(shift) Command-\(characters)")
+    }
     func checkUI(_ window: NSWindow, web: WKWebView) async throws {
         guard let toolbar = window.toolbar else { throw Failure(description: "Missing document toolbar") }
         try require(toolbar.isVisible && window.toolbarStyle == .unified && toolbar.displayMode == .iconOnly,
                     "Expected a visible unified icon toolbar")
         let items = (toolbar.visibleItems ?? []).filter { $0.itemIdentifier != .flexibleSpace }
-        try require(items.map(\.label) == ["Show in Finder","Lists","Save","Move to Trash"], "Unexpected visible toolbar actions")
+        try require(items.map(\.label) == ["Show in Finder","Lists","Find","Save","Move to Trash"], "Unexpected visible toolbar actions")
         try require(items.allSatisfy { $0.image != nil || ($0.view as? NSButton)?.image != nil }, "Missing toolbar icon")
         try require(window.title.contains("Bravo"), "Active note name missing from title bar")
         try require(window.subtitle.hasPrefix("Saved ") && window.tabGroup?.isTabBarVisible == true,
@@ -76,6 +92,29 @@ private struct AppRegression {
         let layout = window.contentLayoutRect
         try require(frame.height > 0 && abs(frame.width - layout.width) <= 1 &&
                     abs(frame.maxY - layout.maxY) <= 1, "Editor no longer fills the area below the header")
+
+        _ = try await web.evaluateJavaScript("selection().collapse(editor, 0)")
+        try command("f", code: 3, in: window)
+        try await until("Find did not focus the search field") {
+            try await web.evaluateJavaScript("document.activeElement === query") as? Bool == true
+        }
+        _ = try await web.evaluateJavaScript("document.execCommand('insertText', false, 'bravo')")
+        let firstCount = try await web.evaluateJavaScript("matchCount.textContent") as? String
+        try require(firstCount == "1 of 2", "Unexpected initial result: \(firstCount ?? "nil")")
+        try command("g", code: 5, in: window)
+        try await until("Find Next did not navigate") {
+            try await web.evaluateJavaScript("matchCount.textContent") as? String == "2 of 2"
+        }
+        try command("g", code: 5, shift: true, in: window)
+        try await until("Find Previous did not navigate") {
+            try await web.evaluateJavaScript("matchCount.textContent") as? String == "1 of 2"
+        }
+        _ = try await web.evaluateJavaScript("closeFind()")
+        try await Task.sleep(nanoseconds: 250_000_000)
+        guard let document = window.windowController?.document as? NSDocument else { throw Failure(description: "Missing document") }
+        let bytes = try document.data(ofType: "GNote Document")
+        try require(String(decoding: bytes, as: UTF8.self) == "<p>Bravo Bravo</p>", "Search changed the note text")
+        try require(!document.isDocumentEdited, "Search marked the document edited")
 
         // Use the actual native menu action and confirm the editor receives
         // the preference change through the app's WebKit bridge.
@@ -146,7 +185,7 @@ private struct AppRegression {
         var opened = [fresh]
         for name in ["Bravo","Charlie","Closed"] {
             let url = notes.appendingPathComponent(name + ".gnote")
-            try "<p>\(name)</p>".write(to: url, atomically: true, encoding: .utf8)
+            try "<p>\(name) \(name)</p>".write(to: url, atomically: true, encoding: .utf8)
             let (doc, _) = try await controller.openDocument(withContentsOf: url, display: true)
             opened.append(doc)
         }
@@ -167,7 +206,10 @@ private struct AppRegression {
         try JSONEncoder().encode(expected).write(to: directory.appendingPathComponent("expected.json"))
         let activeWeb = try webView(middle)
         try await editorReady(activeWeb)
+        middle.makeKeyAndOrderFront(nil)
+        middle.makeFirstResponder(activeWeb)
         try await checkUI(middle, web: activeWeb)
+        middle.makeFirstResponder(activeWeb)
         // Leave a real pending edit for the update's Save prompt. The first
         // document has already exercised the normal autosave interval.
         controller.autosavingDelay = 60
@@ -175,6 +217,28 @@ private struct AppRegression {
         try await until("Edited text did not reach the document") {
             let bytes = try opened[1].data(ofType: "GNote Document")
             return opened[1].isDocumentEdited && String(decoding: bytes, as: UTF8.self).contains("edited")
+        }
+        try await until("Missing Undo history") { activeWeb.undoManager?.canUndo == true }
+        try require(activeWeb.undoManager === middle.undoManager, "Window and WebKit have separate undo managers")
+        let history = activeWeb.undoManager
+        func searchAndClose() async throws {
+            try command("f", code: 3, in: middle)
+            try await until("Find did not isolate its undo history") { activeWeb.undoManager !== history }
+            _ = try await activeWeb.evaluateJavaScript("document.execCommand('insertText', false, 'new query')")
+            _ = try await activeWeb.evaluateJavaScript("closeFind()")
+            try await until("Find did not restore note history") { activeWeb.undoManager === history }
+        }
+        try await searchAndClose()
+        activeWeb.undoManager?.undo()
+        try await until("Undo after Find did not restore note text") {
+            try await activeWeb.evaluateJavaScript("editor.textContent") as? String == "Bravo Bravo"
+        }
+        try await searchAndClose()
+        try require(activeWeb.undoManager?.canRedo == true, "Search discarded pending Redo")
+        activeWeb.undoManager?.redo()
+        try await until("Redo after Find did not reach the document") {
+            let bytes = try opened[1].data(ofType: "GNote Document")
+            return String(decoding: bytes, as: UTF8.self).contains("edited")
         }
         let activeURL = try fileURL(opened[1])
         try require(!String(contentsOf: activeURL, encoding: .utf8).contains("edited"), "Expected a pending edit")

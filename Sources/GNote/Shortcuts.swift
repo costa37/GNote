@@ -31,6 +31,9 @@ struct ShortcutEntry: Identifiable {
         for n in 1...8 { add("Tabs", "Select tab \(n)", "⌃\(n)") }
         add("Tabs", "Select last tab", "⌃9")
         add("Editor", "Rename at the start of the first line", "⇧Tab")
+        add("Find", "Next match in search field", "Return")
+        add("Find", "Previous match in search field", "⇧Return")
+        add("Find", "Close Find", "Escape")
         add("Selection", "Focus next formatting control", "Tab")
         add("Selection", "Focus previous formatting control", "⇧Tab")
         add("Selection", "Dismiss toolbar and clear selection", "Escape")

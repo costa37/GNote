@@ -119,6 +119,13 @@ final class Note: NSDocument {
 }
 
 final class NoteWindow: NSWindow {
+    // WebKit registers typing from both fields with the window. Keep searches
+    // out of the note's undo/redo stack and NSDocument change tracking.
+    private let editingHistory = UndoManager()
+    private let searchHistory = UndoManager()
+    var searching = false
+    override var undoManager: UndoManager? { searching ? searchHistory : editingHistory }
+
     override var representedURL: URL? {
         didSet {
             guard representedURL?.pathExtension.lowercased() == "gnote",
@@ -242,6 +249,7 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
         web.configuration.userContentController.add(self, name: "openLink")
         web.configuration.userContentController.add(self, name: "renameNote")
         web.configuration.userContentController.add(self, name: "listStyle")
+        web.configuration.userContentController.add(self, name: "findFocus")
         web.uiDelegate = self
         web.navigationDelegate = self
         let url = Bundle.main.url(forResource: "editor", withExtension: "html")!
@@ -265,7 +273,7 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
         if let app = NSApp.delegate as? App { ChecklistSorting.addItem(to: menu, target: app) }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.isFlipped ? button.bounds.maxY : button.bounds.minY), in: button)
     }
-    private let actions = ["reveal", "lists", "save", "trash"].map(NSToolbarItem.Identifier.init(rawValue:))
+    private let actions = ["reveal", "lists", "find", "save", "trash"].map(NSToolbarItem.Identifier.init(rawValue:))
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [.flexibleSpace] + actions
     }
@@ -284,6 +292,12 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
             button.bezelStyle = .texturedRounded
             button.setAccessibilityLabel("Lists")
             item.view = button
+        case "find":
+            item = NSToolbarItem(itemIdentifier: id)
+            item.label = "Find"
+            item.target = self
+            item.action = #selector(findInNote(_:))
+            item.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: item.label)
         case "save":
             item = NSToolbarItem(itemIdentifier: id)
             item.label = "Save"
@@ -395,6 +409,10 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let value = message.body as? String else { return }
+        if message.name == "findFocus" {
+            (window as? NoteWindow)?.searching = value == "in"
+            return
+        }
         if message.name == "listStyle" { caretStyle = value; return }
         if message.name == "renameNote" {
             if note?.fileURL == nil { note?.save(nil) } else { note?.rename(nil) }
@@ -409,7 +427,13 @@ final class Editor: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKSc
         web.configuration.userContentController.removeScriptMessageHandler(forName: "openLink")
         web.configuration.userContentController.removeScriptMessageHandler(forName: "renameNote")
         web.configuration.userContentController.removeScriptMessageHandler(forName: "listStyle")
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "findFocus")
         super.close()
+    }
+    @objc func findInNote(_ sender: Any?) {
+        let step = (sender as? NSMenuItem)?.tag ?? 0
+        window?.makeFirstResponder(web)
+        web.callAsyncJavaScript("findInNote(step)", arguments: ["step": step], in: nil, in: .page, completionHandler: nil)
     }
     @objc func changeFormat(_ sender: NSMenuItem) {
         guard let command = sender.representedObject as? String else {return}
@@ -720,6 +744,10 @@ final class App: NSObject, NSApplicationDelegate {
         for (title,selector,key) in [("Undo","undo:","z"),("Redo","redo:","Z"),("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")] {
             item(edit,title,selector,key.lowercased(),nil,key=="Z" ? [.command,.shift] : [.command])
         }
+        edit.addItem(.separator())
+        item(edit,"Find…","findInNote:","f")
+        item(edit,"Find Next","findInNote:","g").tag = 1
+        item(edit,"Find Previous","findInNote:","g",nil,[.command,.shift]).tag = -1
         let format = group("Format")
         for (title,command,key) in [("Link…","link","k"),("Bold","bold","b"),("Italic","italic","i")] {
             item(format,title,"changeFormat:",key,nil,key.first!.isNumber ? [.command,.shift] : [.command]).representedObject = command

@@ -6,7 +6,9 @@ New notes get a timestamped file on the first edit in `~/Downloads/GNote`. Choos
 
 When you quit GNote, it remembers your open notes, their tab order, and the selected tab in each window. The next launch restores that session, including after an app update. Files that are no longer at their saved paths are skipped.
 
-Settings also controls document font size across open and reopened notes. The title bar shows the last saved time and provides Show in Finder, Lists, Save, and Move to Trash.
+Settings also controls document font size across open and reopened notes. The title bar shows the last saved time and provides Show in Finder, Lists, Find, Save, and Move to Trash.
+
+Press ⌘F or click the magnifying glass to search the current note. Select a word first to use it as the query. Find ignores capitalization, treats punctuation literally, and highlights matches as you type. The arrows wrap around at either end of the note. For large result sets, Find highlights groups of 500 as you navigate. The count includes every match.
 
 Checkbox auto-sorting is enabled by default. Tab nests a checkbox under its preceding sibling, and Shift+Tab moves it out one level. Checking an item moves it below its siblings. Unchecking moves it above them. Any children move with their parent and keep their checked states. Change this preference in Lists → Auto-sort Checkboxes. It applies to future toggles across all notes. Manual moves keep their order across saves and reopening. Changing the setting does not rearrange existing rows.
 
@@ -24,6 +26,9 @@ Checkbox auto-sorting is enabled by default. Tab nests a checkbox under its prec
 | Close, minimize, next window | ⌘W, ⌘M, ⌘` |
 | Undo, redo | ⌘Z, ⇧⌘Z |
 | Cut, copy, paste, select all | ⌘X, ⌘C, ⌘V, ⌘A |
+| Find text in the current note | ⌘F |
+| Next or previous match | ⌘G or ⇧⌘G, or Return or ⇧Return in the search field |
+| Close Find | Escape |
 | Bold, italic, link | ⌘B, ⌘I, ⌘K |
 | Toggle bullets or numbering | ⇧⌘8, ⇧⌘7 |
 | Start a checkbox at the beginning of a line | + then Space |
@@ -68,6 +73,7 @@ python3 scripts/test-app.py
 
 | Area | What the tests observe |
 |---|---|
+| Find | Search across formatted text, navigate with shortcuts, track results through edits, and preserve note undo and redo history. |
 | Rich-text editing | WebKit exercises clipboard HTML and plain text, links, lists and nesting, multi-line formatting, checklist sorting and dragging, undo/redo, and the line-number gutter. Six checks measure the painted caret. |
 | Documents | The app creates a note on its first edit, autosaves subsequent text to the same file, clears the edited status on explicit Save, opens and closes document tabs, and cancels a Move to Trash confirmation. |
 | Update and relaunch | The test edits the middle of three tabs, cancels and then accepts the native save sheet, replaces the disposable bundle with a higher build number, and checks the reopened files, order, selected tab and saved text. It also checks explicit-save quit and a file removed between launches. A separate 1.2.2-format session checks two window groups with different selected tabs. |

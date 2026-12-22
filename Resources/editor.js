@@ -102,6 +102,7 @@ function toolbar() {
     reportedStyle = style;
     window.webkit?.messageHandlers?.listStyle?.postMessage(style);
   }
+  if (findBar.contains(document.activeElement)) { bar.hidden = true; return; }
   if (linkBox.open) return;
   const navigating = bar.contains(document.activeElement);
   const range = navigating ? saved : currentRange();
@@ -179,8 +180,15 @@ function gutter() {
   document.querySelector('#numbers').replaceChildren(fragment);
 }
 function layout(){ cancelAnimationFrame(frame); frame=requestAnimationFrame(()=>{gutter();toolbar();}); }
-function changed(){lineStarts = null;if(loaded) window.webkit?.messageHandlers.note.postMessage(editor.querySelector('li + ul, li + ol') ? clean(editor.innerHTML) : editor.innerHTML);layout();}
+function changed() {
+  lineStarts = null;
+  if (loaded) window.webkit?.messageHandlers.note.postMessage(editor.querySelector('li + ul, li + ol') ? clean(editor.innerHTML) : editor.innerHTML);
+  layout();
+  scheduleFind();
+}
 function loadNote(html) {
+  if (!findBar.hidden) closeFind();
+  lastMatch = null;
   lineStarts = null;
   editor.innerHTML = clean(html);
   for (const mark of editor.querySelectorAll('input[type=checkbox]:last-child')) {
@@ -589,6 +597,7 @@ function formatSelectedLines(cmd) {
   return true;
 }
 function format(cmd) {
+  if (findBar.contains(document.activeElement)) return;
   const range=currentRange(); if (range) saved=range.cloneRange();
   restore();
   if (['checklist','ul','ol','none'].includes(cmd) && formatSelectedLines(cmd)) { toolbar(); return; }
@@ -745,7 +754,19 @@ bar.addEventListener('mousedown',e=>{if(e.target.closest('button'))e.preventDefa
 bar.addEventListener('click',e=>{const cmd=e.target.closest('button')?.dataset.cmd;if(cmd)format(cmd);});
 list.onchange=()=>format(list.value);
 document.addEventListener('keydown',e=>{
-  if(linkBox.open)return;
+  if(linkBox.open || e.isComposing)return;
+  if (!findBar.hidden && e.key === 'Escape') {
+    e.preventDefault();
+    closeFind();
+    return;
+  }
+  if (findBar.contains(e.target)) {
+    if (e.target === query && e.key === 'Enter') {
+      e.preventDefault();
+      findInNote(e.shiftKey ? -1 : 1);
+    }
+    return;
+  }
   if (e.metaKey && e.altKey && !e.shiftKey && !e.ctrlKey && rowMark(rowAtCaret())) {
     const cmd = {Enter:'check', ArrowUp:'checkUp', ArrowDown:'checkDown'}[e.key];
     if (cmd) { e.preventDefault(); checklistCommand(cmd); return; }

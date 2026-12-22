@@ -1,6 +1,14 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'"><link rel="stylesheet" href="editor.css"></head>
-<body><main><aside id="numbers" aria-hidden="true"></aside><article id="editor" role="textbox" aria-label="Note" aria-multiline="true" contenteditable="true" spellcheck="true"></article></main>
+<body>
+<div id="findBar" role="search" hidden>
+  <input id="query" type="search" placeholder="Find in note" aria-label="Find in note" spellcheck="false" autocorrect="off" autocomplete="off">
+  <output id="matchCount" for="query" aria-live="polite"></output>
+  <button id="previousMatch" aria-label="Previous match" title="Previous match (⇧⌘G)">‹</button>
+  <button id="nextMatch" aria-label="Next match" title="Next match (⌘G)">›</button>
+  <button id="closeFind" title="Close Find (Escape)">Done</button>
+</div>
+<main><aside id="numbers" aria-hidden="true"></aside><article id="editor" role="textbox" aria-label="Note" aria-multiline="true" contenteditable="true" spellcheck="true"></article></main>
 <div id="bar" role="toolbar" aria-label="Format selection" hidden>
 <button data-cmd="link" aria-label="Link" title="Link (⌘K)">
   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
@@ -9,4 +17,4 @@
 </button><button data-cmd="bold" aria-label="Bold" title="Bold (⌘B)"><b>B</b></button><button data-cmd="italic" aria-label="Italic" title="Italic (⌘I)"><i>I</i></button>
 <select aria-label="List style"><option value="none">No list</option><option value="ul">Bullets</option><option value="ol">Numbering</option><option value="checklist">Checkbox</option></select></div>
 <dialog id="linkBox"><form method="dialog"><label>Link address<input id="address" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="example.com"></label><div><button type="button" id="cancelLink">Cancel</button><button type="submit">Apply</button></div></form></dialog>
-<script src="editor.js"></script></body></html>
+<script src="editor.js"></script><script src="find.js"></script></body></html>
